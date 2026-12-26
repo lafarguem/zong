@@ -1,5 +1,7 @@
 package io.github.lafarguem.zong.ui
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
@@ -43,7 +45,7 @@ interface May {
 
 @Composable fun RecordPage(app: Zong, may: May, places: Places) = Column(Modifier.fillMaxSize()) {
     RecordButton(14.dp, 24.dp, Modifier.weight(1f).fillMaxWidth().padding(start = EDGE, end = EDGE, top = 12.dp), onClick = { may.recording { app.recorder.start() } }) {
-        Box(Modifier.size(132.dp).border(10.dp, colors.hot, CircleShape).padding(18.dp).background(colors.hot, CircleShape))
+        Box(Modifier.size(132.dp).border(10.dp, colors.hot, CircleShape).padding(18.dp).onGloballyPositioned { places.dot = it.boundsInRoot() }.background(colors.hot, CircleShape))
     }
     Box(Modifier.padding(horizontal = EDGE, vertical = 8.dp)) { Microphones(app.microphone, Use.Record, Modifier.fillMaxWidth(), up = true) }
     Box(Modifier.fillMaxWidth().height(84.dp)) { Latest(app, places) }
@@ -51,7 +53,7 @@ interface May {
 
 /** The latest take: what's become of it. */
 @Composable private fun Latest(app: Zong, places: Places) {
-    val here = app.takes.all.firstOrNull { it.pending }
+    val here = app.takes.shown.firstOrNull { it.pending }
     val filed = app.songs.all.flatMap { it.takes }.maxByOrNull { it.recorded }
     if (here != null && (filed == null || stamp(here.started) >= filed.recorded)) TakeRow(app, here) { places.take = Shown.Here(here.id) }
     else if (filed != null) Row(filed.song, "Take ${filed.number} · ${day(filed.recorded)}", filed.rated.overall) {

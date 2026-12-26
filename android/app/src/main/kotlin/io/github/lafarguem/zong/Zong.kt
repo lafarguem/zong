@@ -1,5 +1,10 @@
 package io.github.lafarguem.zong
 
+import io.github.lafarguem.zong.library.Undo
+import io.github.lafarguem.zong.library.Held
+import io.github.lafarguem.zong.library.Filed
+import io.github.lafarguem.zong.library.Take
+import io.github.lafarguem.zong.library.Coming
 import android.app.Application
 import io.github.lafarguem.zong.library.Later
 import io.github.lafarguem.zong.library.Originals
@@ -31,6 +36,7 @@ private const val SHOWN = 2  // to bump when what's shown of a take changes thou
 /** What the app is made of. It outlives its window: a take goes on being recorded without it. */
 class Zong : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val undo = Undo(scope)
     lateinit var takes: Takes private set
     lateinit var originals: Originals private set
     lateinit var youtube: YouTube private set
@@ -51,10 +57,10 @@ class Zong : Application() {
     override fun onCreate() {
         super.onCreate()
         val settings = getSharedPreferences("settings", MODE_PRIVATE)
-        takes = Takes(filesDir.resolve("takes"))
+        takes = Takes(filesDir.resolve("takes"), undo::hides)
         originals = Originals(filesDir.resolve("originals"))
         val later = Later(filesDir.resolve("later.json"))
-        songs = Songs(filesDir.resolve("songs"), filesDir.resolve("heard"), later, takes, originals)
+        songs = Songs(filesDir.resolve("songs"), filesDir.resolve("heard"), later, takes, originals, undo::hides)
         microphone = Microphone(this, settings)
         recorder = Recorder(this, microphone, takes)
         models = Models(filesDir.resolve("models"), scope)
@@ -75,6 +81,7 @@ class Zong : Application() {
         tuner.starting = background::pause
         replaying = Replaying(this, songs, models, listener, background) { sync.mac?.takeIf { sync.there } }
         sorter.alone = { !sync.there }
+        preparer.starting = undo::settle
         preparer.changed = { sorter.rate(); sync.soon() }
         if (settings.getInt("shown", 1) != SHOWN) {
             sorter.rate()
@@ -82,5 +89,42 @@ class Zong : Application() {
         }
         recorder.end = singing::finish
         recorder.kept = { sync.recorded() }
+    }
+
+    // What's deleted: each can be undone for a while
+
+    fun delete(take: Filed) {
+        if (take.here != null) delete(take.here) else undo.delete("Take deleted", Held.Filed(take.song, take.file)) { sync.delete(take) }
+    }
+    fun delete(take: Take) = undo.delete("Take deleted", Held.Here(take.id)) { sync.delete(takes[take.id] ?: take) }
+
+    fun removeOriginal(title: String) = undo.delete("Original removed", Held.Original(title)) {
+        songs.removeOriginal(title)
+        preparer.changed()
+    }
+
+    fun drop(coming: Coming) = undo.delete("Original removed", Held.Coming(coming.title)) {
+        if (originals.coming(coming.title) != null) {
+            sorter.forget(coming.title)
+            originals.drop(coming.title)
+        } else {  // it's been set meanwhile
+            songs.removeOriginal(coming.title)
+            preparer.changed()
+        }
+    }
+
+    fun removeTab(title: String) = undo.delete("Tab removed", Held.Tab(title)) { preparer.removeTab(title) }
+
+    fun removeToken() = undo.delete("Genius token removed", Held.Token) {
+        shared.change(null as String?)
+        sync.soon()
+    }
+
+    /** An original on its way, unless it was just removed. */
+    fun coming(title: String) = originals.coming(title)?.takeUnless { undo.hides(Held.Coming(title)) }
+
+    fun unpair() {
+        undo.settle()
+        sync.unpair()
     }
 }

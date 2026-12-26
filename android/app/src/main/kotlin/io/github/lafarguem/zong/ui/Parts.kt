@@ -1,14 +1,14 @@
 package io.github.lafarguem.zong.ui
 
-import android.os.SystemClock
+import androidx.compose.foundation.clickable
+import io.github.lafarguem.zong.library.Undo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.abs
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.selected
@@ -81,7 +81,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
-import kotlinx.coroutines.delay
 
 val EDGE = 24.dp  // from the sides of the screen to what's on it
 val CLEAR = 64.dp  // the top of the screen, where a finger may not be felt: what's on a page starts under it
@@ -91,11 +90,12 @@ val CLEAR = 64.dp  // the top of the screen, where a finger may not be felt: wha
     Box(modifier.width(30.dp).wrapContentWidth(Alignment.Start, unbounded = true).offset(x = (-14).dp).size(44.dp).tap(onClick = onClick).semantics { contentDescription = "Back" }, Alignment.Center) { Icon(Icons.Back, colors.fg, 22.dp) }
 
 /** Something to know, and what can be done about it, in a drawer. */
-@Composable fun Notice(title: String, text: String, below: Dp, action: String? = null, act: () -> Unit = {}, onClosed: () -> Unit) = Drawer(below, true, onClosed, {}) {
+@Composable fun Notice(title: String, text: String, below: Dp, action: String? = null, act: () -> Unit = {}, asks: Boolean = false, onClosed: () -> Unit) = Drawer(below, true, onClosed, {}) {
     Column(Modifier.fillMaxWidth().padding(horizontal = EDGE).padding(bottom = 28.dp), Arrangement.spacedBy(16.dp)) {
         Text(title, Type.title)
         Text(text, Type.body, colors.dim)
-        if (action != null) Slab(action, Modifier.fillMaxWidth()) { act(); onClosed() }
+        if (action != null) Slab(action, Modifier.fillMaxWidth(), if (asks) colors.far else colors.fg) { act(); onClosed() }
+        if (asks) Slab("Cancel", Modifier.fillMaxWidth(), colors.front, onClick = onClosed)
     }
 }
 
@@ -135,45 +135,23 @@ fun Modifier.adjustable(name: String, at: Float, to: (Float) -> Unit) = semantic
     }
 }
 
-/** What's asked again before it's done, one at a time: a touch `elsewhere` takes it back. */
-class Asked {
-    var of by mutableStateOf<Any?>(null)
-    var where: () -> Rect = { Rect.Zero }
-
-    fun touched(at: Offset) { if (of != null && !where().contains(at)) of = null }
-}
-
-val LocalAsked = staticCompositionLocalOf { Asked() }
-
-/** `asked`: whether it was tapped once. `placed` goes on what's tapped. */
-class Twice(val asked: Boolean, val placed: Modifier, val tap: () -> Unit)
-
-/** For what can't be taken back: it's done on the second tap. A double tap is one, and it's as it was once anything else is touched, or after a moment. */
-@Composable fun twice(act: () -> Unit): Twice {
-    val sure = LocalAsked.current
-    val me = remember { Any() }
-    val place = remember { mutableStateOf(Rect.Zero) }
-    var since by remember { mutableLongStateOf(0L) }
-    val asked = sure.of === me
-    LaunchedEffect(asked) { if (asked) { delay(5000); if (sure.of === me) sure.of = null } }
-    DisposableEffect(me) { onDispose { if (sure.of === me) sure.of = null } }
-    return Twice(asked, Modifier.onGloballyPositioned { place.value = it.boundsInRoot() }) {
-        if (!asked) { since = SystemClock.uptimeMillis(); sure.where = { place.value }; sure.of = me }
-        else if (SystemClock.uptimeMillis() - since > 500) { sure.of = null; act() }
-    }
-}
-
-/** What deletes or removes something: every one of them is one of these. It's red, and tapped twice: it asks the first time. `icon`: shown instead of its name
- * until then. */
-@Composable fun Destroy(name: String, twice: Twice, icon: Drawing? = null) {
-    if (icon == null) Link(if (twice.asked) "$name?" else name, twice.placed, colors.far, onClick = twice.tap)
-    else Box(twice.placed.height(56.dp).widthIn(min = 46.dp).tap(onClick = twice.tap).semantics { contentDescription = name }, Alignment.Center) {
-        if (twice.asked) Text("$name?", Type.strong, colors.far, Modifier.padding(horizontal = 11.dp)) else Icon(icon, colors.far, 24.dp)
-    }
-}
+/** What deletes or removes something: every one of them is red, and does it at once, as it can be undone (Undo.kt). What can't be asks first (Notice). */
+@Composable fun Destroy(name: String, act: () -> Unit) = Link(name, color = colors.far, onClick = act)
 
 /** The same, for a take or an original, at the top of its drawer. */
-@Composable fun Delete(delete: () -> Unit) = Destroy("Delete", twice(delete), Icons.Bin)
+@Composable fun Delete(delete: () -> Unit) = IconButton(Icons.Bin, "Delete", Modifier.size(46.dp, 56.dp), colors.far, onClick = delete)
+
+/** Says what was just deleted, for as long as it can be brought back. */
+@Composable fun Undoing(undo: Undo, modifier: Modifier) {
+    var said by remember { mutableStateOf("") }  // it leaves with its words
+    undo.gone?.let { said = it.said }
+    AnimatedVisibility(undo.gone != null, modifier, fadeIn(tween(120)) + slideInVertically(tween(220)) { it / 2 }, fadeOut(tween(160))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(colors.fg).clickable(null, null) {}.padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(said, Type.strong, colors.bg, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, lines = 1)
+            Box(Modifier.heightIn(min = 52.dp).tap(onClick = undo::undo).padding(horizontal = 12.dp), Alignment.Center) { Text("Undo", Type.strong, colors.echo2) }
+        }
+    }
+}
 
 /** A drawing to tap: `name` says what it does to who can't see it. */
 @Composable fun IconButton(icon: Drawing, name: String, modifier: Modifier = Modifier, color: Color = colors.fg, size: Dp = 24.dp, onClick: () -> Unit) =
@@ -199,7 +177,7 @@ class Twice(val asked: Boolean, val placed: Modifier, val tap: () -> Unit)
 
 /** A button. What makes sound is on `colors.hot`. */
 @Composable fun Slab(text: String, modifier: Modifier = Modifier, back: Color = colors.fg, enabled: Boolean = true, icon: Drawing? = null, onClick: () -> Unit) {
-    val color = (when (back) { colors.fg -> colors.bg; colors.hot -> colors.ink; else -> colors.fg }).copy(alpha = if (enabled) 1f else 0.35f)
+    val color = (when (back) { colors.fg, colors.far -> colors.bg; colors.hot -> colors.ink; else -> colors.fg }).copy(alpha = if (enabled) 1f else 0.35f)
     Row(modifier.heightIn(min = 60.dp).tap(enabled, onClick).clip(RoundedCornerShape(12.dp)).background(back), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         icon?.let { Icon(it, color, 20.dp) }
         Text(text, Type.strong, color)

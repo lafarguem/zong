@@ -1,5 +1,6 @@
 package io.github.lafarguem.zong.library
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,8 +55,10 @@ data class Take(
 private const val HEADER = 44  // bytes, before a recording's samples
 
 /** The takes this phone holds, the latest first, each in a folder of its own. Used from the main thread. */
-class Takes(private val folder: File) {
+class Takes(private val folder: File, private val hides: (Held) -> Boolean = { false }) {
     var all by mutableStateOf(emptyList<Take>()); private set
+    /** But for one that was just deleted, which can be brought back. */
+    val shown by derivedStateOf { all.filter { !hides(Held.Here(it.id)) } }
     private val shares = mutableStateMapOf<String, Float>()
 
     /** How much of sorting it is done, from 0 to 1, by the Mac or here. Null when that's not known, or it isn't being sorted. */

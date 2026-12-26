@@ -56,6 +56,7 @@ def app(zong, tmp_path, monkeypatch):
             time.sleep(0.005)
 
     monkeypatch.setattr(recorder, "capture", capture)
+    monkeypatch.setattr(desktop, "UNDO_FOR", 0.2)
     app.open()
     if app._library:  # what's sent ahead of the views being opened isn't what the tests ask for
         window.wait(lambda: len([s for s in window.said if s["event"] == "songs"]) == 2)
@@ -97,7 +98,9 @@ def test_a_short_take_is_kept_or_not_as_you_say(app, zong, tmp_path):
     assert app.window.status() == "short"
     app.do({"do": "discard", "take": app.window.last("takes")["takes"][0]["id"]})
     app.window.wait(lambda: app.window.last("takes")["takes"] == [])
-    assert not zong.library.waiting() and app.window.last("done")["text"] == "Take deleted."
+    assert next(s["text"] for s in app.window.said if s["event"] == "gone") == "Take deleted"
+    app.window.wait(lambda: not zong.library.waiting())
+    assert app.window.last("gone")["text"] is None
 
     record(app)
     app.do({"do": "keep", "take": app.window.last("takes")["takes"][0]["id"]})
@@ -119,7 +122,7 @@ def test_a_take_is_deleted_while_its_being_filed(app, zong, trashed, monkeypatch
     assert separating.wait(20)
     app.do({"do": "discard", "take": app.window.last("takes")["takes"][0]["id"]})
     app.window.wait(lambda: app.window.last("takes")["takes"] == [])  # at once, for you
-    assert app.window.last("done")["text"] == "Take deleted."
+    app.window.wait(lambda: [s["text"] for s in app.window.said if s["event"] == "gone"] == ["Take deleted", None])
     go.set()
     app.window.wait(lambda: len(list(trashed.iterdir())) == 1)
     assert zong.library.songs() == {} and not zong.library.waiting()
@@ -162,7 +165,7 @@ def test_takes_waiting_from_before_are_listed_and_each_is_filed_or_deleted(app, 
 
     again.do({"do": "discard", "take": listed[0]["id"]})
     window.wait(lambda: window.last("waiting")["count"] == 1)
-    assert [path.name for path in zong.library.waiting()] == [listed[1]["id"]]
+    window.wait(lambda: [path.name for path in zong.library.waiting()] == [listed[1]["id"]])
     assert [take["id"] for take in window.last("takes")["takes"]] == [listed[1]["id"]]
 
     again.do({"do": "keep", "take": listed[1]["id"]})
@@ -877,7 +880,7 @@ def test_a_short_take_sung_can_be_discarded(singer, zong):
     assert singer.window.status() == "short"
     singer.do({"do": "discard", "take": singer.window.last("takes")["takes"][0]["id"]})
     singer.window.wait(lambda: singer.window.last("takes")["takes"] == [])
-    assert [p.name for p in zong.library.incoming.iterdir()] == [".filing.lock"]
+    singer.window.wait(lambda: [p.name for p in zong.library.incoming.iterdir()] == [".filing.lock"])
 
 
 def test_the_library_stays_where_it_is_while_a_take_is_being_sung(singer, tmp_path):
@@ -894,9 +897,93 @@ def test_a_take_is_deleted_and_the_song_shown_without_it(harbor, zong, trashed):
     assert harbor.window.last("song")["takes"][0]["file"] == path.name
     harbor.do({"do": "delete-take", "title": "Harbor Lights", "file": path.name})
     harbor.window.wait(lambda: path.name not in [take["file"] for take in harbor.window.last("song")["takes"]])
-    assert not path.exists() and (trashed / path.name).exists()
+    harbor.window.wait((trashed / path.name).exists)
+    assert not path.exists() and not (zong.library.root / ".deleted").exists()
     harbor.do({"do": "delete-take", "title": "Harbor Lights", "file": "../" + path.name})
     harbor.window.wait(lambda: "isn't there" in (harbor.window.last("error") or {"text": ""})["text"])
+
+
+def undo(app):
+    app.window.wait(lambda: (app.window.last("gone") or {"text": None})["text"])
+    app.do({"do": "undo"})
+    app.window.wait(lambda: app.window.last("gone")["text"] is None)
+
+
+def test_a_filed_take_deleted_can_be_brought_back(harbor, zong, trashed, monkeypatch):
+    monkeypatch.setattr(desktop, "UNDO_FOR", 60)
+    path = zong.library.songs()["Harbor Lights"][0]
+    before = path.read_bytes()
+    harbor.do({"do": "song", "title": "Harbor Lights"})
+    harbor.do({"do": "delete-take", "title": "Harbor Lights", "file": path.name})
+    harbor.window.wait(lambda: harbor.window.last("song") and harbor.window.last("song")["takes"] == [])
+    assert not path.exists() and not list(trashed.iterdir())
+    undo(harbor)
+    harbor.window.wait(lambda: [take["file"] for take in harbor.window.last("song")["takes"]] == [path.name])
+    assert path.read_bytes() == before and not (zong.library.root / ".deleted").exists()
+
+
+def test_a_take_not_filed_deleted_can_be_brought_back(app, zong, trashed, tmp_path, monkeypatch):
+    monkeypatch.setattr(desktop, "UNDO_FOR", 60)
+    app.mic = recording(tmp_path, "short.wav", seconds=5)
+    record(app)
+    take = app.window.last("takes")["takes"][0]
+    app.do({"do": "discard", "take": take["id"]})
+    app.window.wait(lambda: app.window.last("takes")["takes"] == [])
+    undo(app)
+    app.window.wait(lambda: app.window.last("takes")["takes"] == [take])
+    assert not list(trashed.iterdir())
+
+
+def test_a_take_filed_while_its_deletion_could_be_undone_is_deleted_all_the_same(app, zong, trashed, rng, monkeypatch):
+    monkeypatch.setattr(desktop, "UNDO_FOR", 60)
+    separating, go = threading.Event(), threading.Event()
+    separate = isolate.separate
+    monkeypatch.setattr(isolate, "separate", lambda *a, **k: (separating.set(), go.wait(20), separate(*a, **k))[-1])
+    record(app)
+    assert separating.wait(20)
+    take = app.window.last("takes")["takes"][0]["id"]
+    app.do({"do": "discard", "take": take})
+    app.window.wait(lambda: app.window.last("takes")["takes"] == [])
+    go.set()
+    app.window.wait(lambda: app.session.status(take) == "question")
+    app.session.answer(take, {"name": "Harbor Lights"})
+    app.window.wait(lambda: app.session.status(take) == "filed")
+    app._jobs["window"].put(("settle", {}))
+    app.window.wait(lambda: len(list(trashed.iterdir())) == 1 and app.session.status(take) is None)
+    assert not zong.library.waiting() and not any(zong.library.songs().values())
+
+
+def test_whats_deleted_is_for_good_once_the_app_closes_or_is_opened_again(harbor, zong, trashed, monkeypatch):
+    monkeypatch.setattr(desktop, "UNDO_FOR", 60)
+    path = zong.library.songs()["Harbor Lights"][0]
+    harbor.do({"do": "delete-take", "title": "Harbor Lights", "file": path.name})
+    harbor.window.wait(lambda: harbor.window.last("gone"))
+    harbor.close()
+    assert (trashed / path.name).exists() and not path.exists()
+
+    (trashed / path.name).rename(path)
+    zong.library.put_aside(path)  # then it was stopped
+    zong.library.finish_deleting()
+    assert (trashed / path.name).exists() and not path.exists() and not (zong.library.root / ".deleted").exists()
+
+
+def test_an_original_and_a_token_removed_can_be_brought_back(harbor, zong, monkeypatch):
+    monkeypatch.setattr(desktop, "UNDO_FOR", 60)
+    referring(harbor, do="original", file=str(harbor.mic), anyway=True)
+    files = {path: path.read_bytes() for path in zong.library.original_files("Harbor Lights") if path.exists()}
+    assert files
+    referring(harbor, do="remove-original")
+    assert not zong.library.has_original("Harbor Lights")
+    undo(harbor)
+    harbor.window.wait(lambda: zong.library.has_original("Harbor Lights"))
+    assert {path: path.read_bytes() for path in files} == files
+
+    harbor.settings.genius_token = "mine"
+    harbor.do({"do": "save", "settings": {"genius_token": None}})
+    harbor.window.wait(lambda: harbor.window.last("gone")["text"] == "Genius token removed")
+    assert not desktop.config.load().genius_token
+    undo(harbor)
+    harbor.window.wait(lambda: desktop.config.load().genius_token == "mine")
 
 
 def test_a_take_asked_about_can_be_heard_then_deleted(app, zong, trashed, tmp_path):

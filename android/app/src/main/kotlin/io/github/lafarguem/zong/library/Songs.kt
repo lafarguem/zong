@@ -54,13 +54,15 @@ data class Song(val title: String, val takes: List<Filed>, val original: About? 
 fun hashed(title: String) = MessageDigest.getInstance("SHA-256").digest(title.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
 
 /** The library: the takes sorted and the originals set on this phone, and the Mac's, which is all here, recordings too, once they've come. */
-class Songs(private val folder: File, private val heard: File, private val later: Later, private val takes: Takes, private val originals: Originals) {
+class Songs(private val folder: File, private val heard: File, private val later: Later, private val takes: Takes, private val originals: Originals,
+            private val hides: (Held) -> Boolean = { false }) {
     private var theirs by mutableStateOf(emptyList<Song>())
     val all by derivedStateOf {
-        val here = takes.all.filter { it.state == State.Filed && it.song != null }.groupBy { it.song!! }
-        val titles = (theirs.map(Song::title) + here.keys + originals.kept.keys + originals.coming.map(Coming::title)).distinct().sortedBy(String::lowercase)
+        val here = takes.shown.filter { it.state == State.Filed && it.song != null }.groupBy { it.song!! }
+        val titles = (theirs.map(Song::title) + here.keys + originals.kept.keys + originals.coming.map(Coming::title).filter { !hides(Held.Coming(it)) }).distinct().sortedBy(String::lowercase)
         titles.map { title ->
             val song = (theirs.find { it.title == title } ?: Song(title, emptyList())).let { originals.kept[title]?.let { mine -> it.copy(original = mine) } ?: it }
+                .run { copy(takes = takes.filter { !hides(Held.Filed(title, it.file)) }, original = original?.takeUnless { hides(Held.Original(title)) }?.let { if (hides(Held.Tab(title))) it.copy(tab = null) else it }) }
             val known = song.takes.map(Filed::recorded).toSet()
             val more = here[title].orEmpty().map { Filed(it.id, title, 0, stamp(it.started), it.sungAlong, it.rated ?: NOTHING, it) }.filter { it.recorded !in known }
             if (more.isEmpty()) song else song.copy(takes = (song.takes + more).sortedBy(Filed::recorded).mapIndexed { i, take -> take.copy(number = i + 1) })
@@ -201,7 +203,7 @@ class Songs(private val folder: File, private val heard: File, private val later
         later.add(Change.deleted(take.song, take.file))
         synchronized(this) {
             val file = place(take.song).resolve("takes.json")
-            file.replace(JSONObject(file.readText()).but { it == take.file }.toString())
+            if (file.exists()) file.replace(JSONObject(file.readText()).but { it == take.file }.toString())
         }
         theirs = theirs.map { song -> if (song.title == take.song) song.copy(takes = song.takes.filter { it.file != take.file }) else song }
         recording(take).delete()

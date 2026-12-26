@@ -104,22 +104,35 @@ function backTo(text, pressed) {
   return made;
 }
 
-/** What deletes or removes something: every one of them is made here. It's red, and pressed twice, as it can't be taken back: it asks the first time. A double
- * click is one press, and it's as it was once anything else is pressed, or after a moment. */
-function destroys(text, act, sure = `${text}?`) {
-  let since = 0, calming = 0;
-  const made = button(text, () => {
-    if (since) return performance.now() - since > 500 ? act() : undefined;
-    since = performance.now();
-    made.textContent = sure;
-    calming = setTimeout(calm, 5000);
-    document.addEventListener("pointerdown", elsewhere, true);
-  });
-  const calm = () => { clearTimeout(calming); document.removeEventListener("pointerdown", elsewhere, true); since = 0; made.textContent = text; };
-  const elsewhere = (event) => { if (!made.contains(event.target)) calm(); };
+/** What deletes or removes something: every one of them is made here. It's red, and it does it at once, as it can be undone (`gone`). What can't be asks in a
+ * dialog first (`confirming`). */
+function destroys(text, act) {
+  const made = button(text, act);
   made.classList.add("destroys");
   return made;
 }
+
+/** Asks before something that can't be undone: `why` says what it does. */
+function confirming(question, why, text, act) {
+  const row = make("div", undefined, "row wrap"), sure = main(text, () => { box.close(); act(); });
+  sure.classList.add("grave");
+  row.append(sure, button("Cancel", () => box.close()));
+  const box = openDialog(question, make("p", why), row);
+}
+
+/** Says what was just deleted, for as long as Undo, or ⌘Z, brings it back. */
+function gone(text) {
+  if (text) $("gone").firstElementChild.textContent = text;  // else it leaves with its words
+  $("gone").classList.toggle("shown", Boolean(text));
+  $("gone").inert = !text;
+}
+const undo = () => { gone(null); send("undo"); };
+$("gone").lastElementChild.onclick = undo;
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "z" || !event.metaKey || event.shiftKey || $("gone").inert || event.target.closest("input, textarea")) return;
+  event.preventDefault();
+  undo();
+});
 
 /** The position in what's played, to see and to change: `show` where it is and how long that is, and it says where it's `moved` to. */
 function position(name, moved) {
@@ -240,7 +253,7 @@ function question(take) {
   form.onsubmit = (e) => { e.preventDefault(); if (name.value.trim()) answer({ name: name.value.trim() }); };
   row.append(button("Leave unsorted", () => answer({ unsorted: true })));
   if (take.optional) row.append(button("Skip and don't ask again", () => answer({ skip: true })));
-  else row.append(take.name ? button("Don't add it", () => answer({ delete: true })) : destroys("Delete", () => { unheard(take); answer({ delete: true }); }));
+  else row.append(take.name ? button("Don't add it", () => answer({ delete: true })) : destroys("Delete", () => { unheard(take); send("discard", { take: take.id }); goOn(take); }));
   box.append(list, form, row);
   return box;
 }
@@ -544,6 +557,7 @@ const heard = {
     sayDoing();
   },
   done({ text }) { toast(text); },
+  gone({ text }) { gone(text); },
   note({ text }) { tell(text, toast); },
   error({ text }) {
     unkept();
@@ -553,6 +567,7 @@ const heard = {
   restart() { say("Opening your library…"); show("record"); invoke("restart"); },
   stopped({ why, asked }) {
     ready = false;
+    gone(null);
     singing.stop();
     silence();
     views[view].leave?.();

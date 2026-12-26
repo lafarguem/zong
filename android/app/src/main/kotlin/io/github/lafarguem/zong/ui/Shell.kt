@@ -1,12 +1,12 @@
 package io.github.lafarguem.zong.ui
 
+import io.github.lafarguem.zong.sound.Recording
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -44,8 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -83,8 +81,11 @@ enum class Within { Code, Licenses }
     var sound by mutableStateOf(false)  // how singing along to it sounds, in a drawer
     var within by mutableStateOf<Within?>(null)  // in Settings
     var adjusting by mutableStateOf<Adjusting?>(null)  // …one of them, in a drawer
+    var unpairing by mutableStateOf(false)  // it's asked whether to
     var take by mutableStateOf<Shown?>(null)
     var original by mutableStateOf<Adding?>(null)
+
+    var dot = Rect.Zero  // where the red one of the Record page is, on the screen
 
     private val first = mutableMapOf<Shown, Shown>()
 
@@ -102,16 +103,29 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
 @Composable fun Shell(app: Zong, may: May) {
     val places = remember { Places() }
     val open = remember { Animatable(0f) }  // the red screen: from 0, a strip, to 1, all of the screen
+    val grown = remember { Animatable(0f) }  // …and out of the Record page's dot: from 0 to 1
+    var last by remember { mutableStateOf<Recording?>(null) }  // the one it shows, until it's back in there
     val scope = rememberCoroutineScope()
     val under = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val recording = app.recorder.now
     val full = recording != null && !app.singing.recording  // a take sung along to stays a strip: the melody is its screen
 
     LaunchedEffect(recording) {
-        if (full) { places.take = null; open.animateTo(1f, quick()) } else open.snapTo(0f)
+        if (full) {
+            places.take = null
+            last = recording
+            open.snapTo(1f)
+            grown.animateTo(1f, tween(450))
+        } else {
+            if (recording == null && open.value > 0.5f && places.tab == Tab.Record) grown.animateTo(0f, tween(350))
+            last = null
+            grown.snapTo(0f)
+            open.snapTo(0f)
+        }
     }
-    val short = app.takes.all.firstOrNull { it.state == Stage.Short }?.id
-    LaunchedEffect(short) { if (short != null && recording == null) places.take = Shown.Here(short) }  // just stopped, it's asked whether to keep it
+    val short = app.takes.shown.firstOrNull { it.state == Stage.Short }?.id
+    val over = recording == null && last == null  // and the red screen is gone
+    LaunchedEffect(short, over) { if (short != null && over) places.take = Shown.Here(short) }  // just stopped, it's asked whether to keep it
     fun shrink() {
         if (places.tab == Tab.Record) places.tab = Tab.Library
         scope.launch { open.animateTo(0f, quick()) }
@@ -140,6 +154,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
         places.sound = false
         places.within = null
         places.adjusting = null
+        places.unpairing = false
         when {
             tab == Tab.Record && full -> scope.launch { open.animateTo(1f, quick()) }
             tab == places.tab && tab == Tab.Library -> if (places.replaying != null) places.replaying = null else if (places.singing) places.singing = false else places.song = null
@@ -150,11 +165,8 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
     val played = app.background.played
     val aside = places.aside(played)
     val mini by animateDpAsState(if (aside) STRIP else 0.dp, quick(), label = "mini")
-    val asked = remember { Asked() }
 
-    CompositionLocalProvider(LocalAsked provides asked) { Box(Modifier.fillMaxSize().background(colors.bg).pointerInput(asked) {
-        awaitEachGesture { asked.touched(awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position) }
-    }) {
+    Box(Modifier.fillMaxSize().background(colors.bg)) {
         Box(Modifier.fillMaxSize().padding(
             top = maxOf(CLEAR, WindowInsets.statusBars.asPaddingValues().calculateTopPadding()), bottom = under + ICONS + if (recording != null && !(full && places.tab == Tab.Record)) STRIP else mini)) {
             when (places.tab) {
@@ -169,19 +181,21 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
         }
         // What goes on is right over the icons, and a drawer comes over it: there's only one thing there at a time.
         val below = under + ICONS
-        if (recording != null) Red(recording, open, full, below, app.microphone, onOpen = ::showRecording, onShrink = ::shrink, onShrinking = { if (places.tab == Tab.Record) places.tab = Tab.Library }, onStop = app.singing::finish)
+        (recording ?: last)?.let { Red(it, open, { if (app.singing.recording) 1f else grown.value }, { places.dot }, full, below, app.microphone, onOpen = ::showRecording, onShrink = ::shrink, onShrinking = { if (places.tab == Tab.Record) places.tab = Tab.Library }, onStop = app.singing::finish) }
         if (aside && played is Replaying) MiniPlayer(played, Modifier.align(Alignment.BottomCenter).padding(bottom = below).offset { IntOffset(0, (STRIP - mini).roundToPx()) }
             .draggable(rememberDraggableState {}, Orientation.Vertical, onDragStopped = { speed -> if (speed < 0) places.open(played) })) { places.open(played) }
         places.original?.let { OriginalDrawer(app, may, places, it, below) }
         if (places.sound) SoundDrawer(app, places, below)
         places.adjusting?.let { AdjustingDrawer(app, places, it, below) }
         for (take in listOfNotNull((played as? Hearing)?.key as? Shown, places.take).distinctBy(places::same)) key(places.same(take)) { TakeDrawer(app, places, take, below) }
+        if (places.unpairing) Notice("Unpair your Mac?", "Its songs and recordings go from this phone. They stay on your Mac, and the takes it hasn't sorted yet stay here.", below, "Unpair", app::unpair, asks = true) { places.unpairing = false }
         app.recorder.failed?.let { Notice("The take couldn't be recorded", it, below) { app.recorder.failed = null } }
         may.refused?.let {
             val (title, why) = if (it == Manifest.permission.CAMERA) "Zong can't use the camera" to "It needs it to scan the code on your Mac." else "Zong can't hear you" to "It needs the microphone to record you, to tune and to follow you as you sing."
             Notice(title, "$why You can allow it in Android's settings.", below, "Open settings", may::settings) { may.refused = null }
         }
-        Row(Modifier.align(Alignment.BottomCenter).offset { IntOffset(0, ((under + ICONS).toPx() * (open.value * 5).coerceAtMost(1f)).toInt()) }
+        if (!full || open.value < 0.5f) Undoing(app.undo, Modifier.align(Alignment.BottomCenter).padding(bottom = below + 12.dp + if (recording != null) STRIP else mini))
+        Row(Modifier.align(Alignment.BottomCenter).offset { IntOffset(0, ((under + ICONS).toPx() * (open.value * grown.value * 5).coerceAtMost(1f)).toInt()) }
             .fillMaxWidth().height(under + ICONS).shadeAbove(colors.shade).background(colors.front).mark(places.tab, recording != null).padding(bottom = under), Arrangement.SpaceEvenly) {
             for (tab in Tab.entries) {
                 val on = tab == places.tab
@@ -190,7 +204,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
                 }
             }
         }
-    } }
+    }
 }
 
 /** Goes to `to`, red, with its echoes behind it: they set off together, and the red gets there first. */

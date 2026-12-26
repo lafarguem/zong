@@ -34,6 +34,7 @@ _INCOMING = ".incoming"
 LOCK = ".filing.lock"  # in .incoming/: held while takes are being filed (filing.recover)
 RAW_STAMP = "%Y-%m-%d_%H-%M-%S"  # how raw recordings waiting in .incoming/ are named: when they started
 _STAMP = "%Y-%m-%d_%H-%M"
+_ASIDE = ".deleted"  # what's deleted, as long as that can be undone: each file where it was, but in there
 # The tags a take keeps what's known of it in. They're from when this was called Woodshed: takes filed then have them.
 _TRANSCRIPT = "woodshed:transcript"
 _GENIUS_ID = "woodshed:genius_id"
@@ -355,6 +356,45 @@ class Library:
             self.remember_skipped(source, path, "deleted")
         return path
 
+    def put_aside(self, *paths: Path) -> list[Path]:
+        """Takes files out of the library for now: those there were. Then bring_back() or throw_away() them."""
+        there = [path for path in paths if path.is_file()]
+        for path in there:
+            aside = self._aside(path)
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            path.replace(aside)
+        return there
+
+    def bring_back(self, *paths: Path) -> None:
+        """Puts back those that were put aside, unless there's something else there now."""
+        for path in paths:
+            if self._aside(path).exists() and not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                self._aside(path).rename(path)
+        self._tidy_aside()
+
+    def throw_away(self, *paths: Path) -> None:
+        for path in paths:
+            self._aside(path).unlink(missing_ok=True)
+        self._tidy_aside()
+
+    def finish_deleting(self) -> None:
+        """What was put aside when a Zong was stopped is deleted: a take goes to the Trash, from where it was, for Finder to put it back there."""
+        for aside in [path for path in (self.root / _ASIDE).rglob("*") if path.is_file()]:
+            path = self.root / aside.relative_to(self.root / _ASIDE)
+            if is_take(path):
+                self.bring_back(path)
+                with suppress(OSError):  # the Trash refuses it: it's kept
+                    self.delete_take(None if is_unsorted(path.parent.name) else path.parent.name, path.name)
+            self.throw_away(path)
+
+    def _aside(self, path: Path) -> Path:
+        return self.root / _ASIDE / path.relative_to(self.root)
+
+    def _tidy_aside(self) -> None:
+        if not any(path.is_file() for path in (self.root / _ASIDE).rglob("*")):
+            shutil.rmtree(self.root / _ASIDE, ignore_errors=True)
+
     def sent(self, sent_as: str) -> tuple[str | None, int, Path] | None:
         """The song of the take the phone app calls that, which of its takes it is, from 1 (no song: which of the
         unsorted), and the take. None if there's none."""
@@ -539,6 +579,9 @@ class Library:
         """The song Genius recognized the most of its takes as."""
         ids = [t.genius_id for t in self.takes_of(song) if t.genius_id]
         return max(set(ids), key=ids.count) if ids else None
+
+    def original_files(self, song: str) -> list[Path]:
+        return [self.root / song / name for name in (_ORIGINAL, _BAND, _VOICE)]
 
     def remove_original(self, song: str) -> bool:
         """Whether there was one."""

@@ -43,7 +43,7 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
 
 /** A song's original, on its page: which it is, or how setting it goes. */
 @Composable fun OriginalRow(app: Zong, places: Places, song: Song, modifier: Modifier) {
-    val coming = app.originals.coming(song.title)
+    val coming = app.coming(song.title)
     if (coming == null && song.original == null) return Slab("Add the original", modifier.fillMaxWidth(), colors.soft) { places.original = Adding(song.title) }
     val wrong = coming?.stage == Stage.Unlike || coming?.stage == Stage.Failed
     Column(modifier.fillMaxWidth().tap { places.original = Adding(song.title) }.padding(vertical = 14.dp)) {
@@ -63,7 +63,7 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
     var open by remember(adding) { mutableStateOf(true) }
     var replacing by remember(adding) { mutableStateOf(false) }
     var there by remember(adding) { mutableStateOf<Pair<Coming?, About?>>(null to null) }
-    if (open) there = adding.title?.let(app.originals::coming) to adding.title?.let { app.songs[it]?.original }  // it stays as it was while it closes
+    if (open) there = adding.title?.let(app::coming) to adding.title?.let { app.songs[it]?.original }  // it stays as it was while it closes
     val (coming, about) = there
     Drawer(below, open, { places.original = null }, {}) {
         Column(Modifier.fillMaxWidth().padding(horizontal = EDGE).padding(bottom = 32.dp), Arrangement.spacedBy(24.dp)) {
@@ -80,7 +80,7 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
 }
 
 @Composable private fun OnItsWay(app: Zong, coming: Coming, onReplace: () -> Unit, onClose: () -> Unit) {
-    Heading(coming.name ?: coming.title, coming.said()) { Delete { app.sorter.forget(coming.title); app.originals.drop(coming.title); onClose() } }
+    Heading(coming.name ?: coming.title, coming.said()) { Delete { app.drop(coming); onClose() } }
     when (coming.stage) {
         Stage.Waiting -> if (!app.models.ready) Models(app)
         Stage.Getting, Stage.Listening -> Progress(app.originals.progress(coming))
@@ -100,12 +100,12 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) app.preparer.readTab(title, it) }
     val idle = said?.busy != true
     val tab = about.tab
-    Heading(title, "Original") { Delete { app.songs.removeOriginal(title); app.preparer.changed(); onClose() } }
+    Heading(title, "Original") { Delete { app.removeOriginal(title); onClose() } }
     Column {
         Setting("Recording", about.name) { Link("Replace", onClick = onReplace) }
         Setting("Tab", said?.what ?: tab?.name ?: "None", wrong = said?.busy == false) { Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Actions(if (tab == null) "Add" else "Change", idle, "Find on Songsterr" to { app.preparer.findTab(title) }, "Guitar Pro file" to { pick.launch(arrayOf("*/*")) })
-            if (tab != null && idle) Destroy("Remove", twice { app.preparer.removeTab(title) })
+            if (tab != null && idle) Destroy("Remove") { app.removeTab(title) }
         } }
         if (tab != null && tab.tracks.size > 1) Setting("Melody", tab.track) {
             Actions("Change", idle, *tab.tracks.map { it to { app.preparer.pickTrack(title, tab, it) } }.toTypedArray())

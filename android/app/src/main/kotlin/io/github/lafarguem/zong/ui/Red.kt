@@ -1,5 +1,11 @@
 package io.github.lafarguem.zong.ui
 
+import kotlin.math.hypot
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.geometry.Rect
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -49,13 +55,14 @@ import io.github.lafarguem.zong.sound.Recording
 import kotlinx.coroutines.launch
 
 /** The take being recorded: a red strip over the icons (`open` at 0), or the whole screen (1), or anything between, as it's
- * dragged. The time, the wave and Stop are the same ones all along: they move and grow. */
-@Composable fun Red(recording: Recording, open: Animatable<Float, AnimationVector1D>, opens: Boolean, below: Dp, microphone: Microphone,
+ * dragged. The time, the wave and Stop are the same ones all along: they move and grow. It grows out of the red `dot` that was tapped
+ * to record, and back into it: `grown` is how far that is, from 0 to 1. */
+@Composable fun Red(recording: Recording, open: Animatable<Float, AnimationVector1D>, grown: () -> Float, dot: () -> Rect, opens: Boolean, below: Dp, microphone: Microphone,
                     onOpen: () -> Unit, onShrink: () -> Unit, onShrinking: () -> Unit, onStop: () -> Unit) {
     val scope = rememberCoroutineScope()
     val hot = colors.hot
     val ink = colors.ink
-    val isOpen by remember { derivedStateOf { open.value > 0.5f } }
+    val isOpen by remember { derivedStateOf { open.value > 0.5f && grown() > 0.5f } }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val way = remember { mutableFloatStateOf(1f) }  // how far it's dragged from one to the other
@@ -73,16 +80,23 @@ import kotlinx.coroutines.launch
             scaleX = scale
             scaleY = scale
             transformOrigin = TransformOrigin(0f, 0f)
+            alpha = come(grown())
         }, lines = 1)
-        Wave(recording.loudness, ink)
-        Box(Modifier.tap(onClick = onStop).clip(RoundedCornerShape(12.dp)).background(ink).semantics { contentDescription = "Stop" }, Alignment.Center) {
+        Wave(recording.loudness, ink, Modifier.graphicsLayer { alpha = come(grown()) })
+        Box(Modifier.graphicsLayer { alpha = come(grown()) }.tap(onClick = onStop).clip(RoundedCornerShape(12.dp)).background(ink).semantics { contentDescription = "Stop" }, Alignment.Center) {
             Text("Stop", Type.title, Color(0xFFFFE9E4), Modifier.graphicsLayer { val scale = lerp(0.6f, 1.1f, open.value); scaleX = scale; scaleY = scale }, lines = 1)
         }
-        Text(recording.take.tracks[0].microphone, Type.strong, ink, Modifier.graphicsLayer { alpha = shown(open.value) })
-        Box(Modifier.graphicsLayer { alpha = shown(open.value) }.tap(isOpen, onShrink).semantics { contentDescription = "Shrink" }, Alignment.Center) {
+        Text(recording.take.tracks[0].microphone, Type.strong, ink, Modifier.graphicsLayer { alpha = shown(open.value) * come(grown()) })
+        Box(Modifier.graphicsLayer { alpha = shown(open.value) * come(grown()) }.tap(isOpen, onShrink).semantics { contentDescription = "Shrink" }, Alignment.Center) {
             Icon(Icons.Chevron, ink, 24.dp)
         }
-    }, Modifier.fillMaxSize()) { parts, constraints ->
+    }, Modifier.fillMaxSize().drawWithContent {
+        val share = grown()
+        if (share >= 1f) return@drawWithContent drawContent()
+        val from = dot().takeIf { it.width > 0 } ?: Rect(size.center, 0f)
+        val far = hypot(maxOf(from.center.x, size.width - from.center.x), maxOf(from.center.y, size.height - from.center.y))
+        if (share > 0f) clipPath(Path().apply { addOval(Rect(from.center, lerp(from.width / 2, far, share))) }) { this@drawWithContent.drawContent() }
+    }) { parts, constraints ->
         val p = open.value
         val (w, h) = constraints.maxWidth to constraints.maxHeight
         fun px(value: Dp) = value.roundToPx()
@@ -114,8 +128,9 @@ import kotlinx.coroutines.launch
 
 private const val SMALL = 0.2f  // the time in the strip, next to the time on the whole screen
 private fun shown(open: Float) = ((open - 0.7f) / 0.3f).coerceIn(0f, 1f)
+private fun come(grown: Float) = ((grown - 0.35f) / 0.5f).coerceIn(0f, 1f)  // what's on the red, once there's enough of it
 
-@Composable private fun Wave(loudness: Loudness, color: Color) = Canvas(Modifier) {
+@Composable private fun Wave(loudness: Loudness, color: Color, modifier: Modifier) = Canvas(modifier) {
     val (wide, apart) = 3.dp.toPx() to 6.dp.toPx()
     loudness.count  // drawn again as it grows
     for (i in 0 until (size.width / apart).toInt()) {

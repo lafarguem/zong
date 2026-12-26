@@ -1,5 +1,6 @@
 package io.github.lafarguem.zong.ui
 
+import io.github.lafarguem.zong.library.Held
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -62,11 +63,9 @@ enum class Adjusting(val title: String) { Ratings("Ratings"), Token("Genius toke
 
 @Composable private fun SettingsPage(app: Zong, may: May, places: Places) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = EDGE)) {
     val sync = app.sync
-    val leaving = twice { sync.unpair() }
-    val removing = twice { app.shared.change(null as String?); sync.soon() }
+    val token = app.shared.token?.takeUnless { app.undo.hides(Held.Token) }
     Text("Settings", Type.page, modifier = Modifier.padding(top = 9.dp, bottom = 16.dp))  // as high as the Library's
     Setting("Your Mac", when {
-        leaving.asked -> "Its songs and recordings go from this phone. Takes it hasn't sorted yet stay."
         sync.link == null -> "Not paired"
         sync.refused -> "It doesn't know this phone anymore"
         sync.asked == Sync.Asked.Going -> "Syncing…"
@@ -76,15 +75,15 @@ enum class Adjusting(val title: String) { Ratings("Ratings"), Token("Genius toke
         sync.synced > 0 -> "Synced ${DateUtils.getRelativeTimeSpanString(sync.synced, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
         else -> "Out of reach"
     }) { if (sync.link == null || sync.refused) Link("Pair") { may.seeing { places.within = Within.Code } } else Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (!leaving.asked) Link("Sync", enabled = sync.asked != Sync.Asked.Going, onClick = sync::now)
-        Destroy("Unpair", leaving)
+        Link("Sync", enabled = sync.asked != Sync.Asked.Going, onClick = sync::now)
+        Destroy("Unpair") { places.unpairing = true }
     } }
     val weight = app.shared.marks.pitchWeightPercent
     Setting("Ratings", if (app.shared.refused) "Your Mac couldn't use what you changed, and kept its own" else "Pitch ${figure(weight)}%, timing ${figure(100 - weight)}%") { Link("Adjust") { places.adjusting = Adjusting.Ratings } }
-    Setting("Genius token", if (app.shared.token == null) "Not set" else "Saved") {
+    Setting("Genius token", if (token == null) "Not set" else "Saved") {
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Link(if (app.shared.token == null) "Add" else "Replace") { places.adjusting = Adjusting.Token }
-            if (app.shared.token != null) Destroy("Remove", removing)
+            Link(if (token == null) "Add" else "Replace") { places.adjusting = Adjusting.Token }
+            if (token != null) Destroy("Remove", app::removeToken)
         }
     }
     val bytes by produceState(0L, app.songs.all, app.models.got) { value = withContext(Dispatchers.IO) { app.songs.bytes + app.models.bytes } }
@@ -185,6 +184,7 @@ private fun figure(value: Double) = (value * 100).roundToInt().let { if (it % 10
             val right = try { withContext(Dispatchers.IO) { works(token) } } catch (_: IOException) { null }
             if (right == false) { said = "Genius doesn't know that token."; return@launch }
             if (right == null) { said = "Genius couldn't be reached."; return@launch }
+            app.undo.settle()
             app.shared.change(token)
             app.sync.soon()
             done()

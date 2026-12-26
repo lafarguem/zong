@@ -54,7 +54,7 @@ import java.io.File
  * thing. Another take's drawer comes over it, as over the one being recorded. */
 @Composable fun TakeDrawer(app: Zong, places: Places, shown: Shown, below: Dp) {
     val filed = (shown as? Shown.Filed)?.let { (song, file) -> app.songs[song]?.takes?.find { it.file == file } }
-    val here = (shown as? Shown.Here)?.let { app.takes[it.id] }
+    val here = (shown as? Shown.Here)?.let { app.takes.shown.find { take -> take.id == it.id } }
     var was by remember { mutableStateOf(filed to here) }  // it stays in the drawer as that closes, once it's deleted
     if (filed != null || here != null) was = filed to here
     val (one, other) = was
@@ -107,7 +107,7 @@ import java.io.File
 }
 
 @Composable private fun FiledTake(app: Zong, places: Places, take: Filed, listening: Hearing) = Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
-    Heading(take.song, "Take ${take.number} · ${day(take.recorded)}${if (take.sungAlong) " · sung along" else ""}") { Delete { listening.close(); app.sync.delete(take) } }
+    Heading(take.song, "Take ${take.number} · ${day(take.recorded)}${if (take.sungAlong) " · sung along" else ""}") { Delete { listening.close(); app.delete(take) } }
     Scores(take.rated)
     Lines("Furthest from the melody", take.rated.furthest, app.recorder.now == null, listening::playFrom)
     Lines("Closest to the melody", take.rated.closest, app.recorder.now == null, listening::playFrom)
@@ -147,7 +147,7 @@ import java.io.File
             State.Filing -> if (take.song == null) "Sorting…" else "Rating…"
             else -> take.song ?: "Waiting"
         }, "${time(take.started)}${if (take.state == State.Short) " · ${clock(take.seconds.toInt())}" else ""}${if (take.sungAlong) " · sung along" else ""}") {
-            Delete { listening.close(); app.sync.delete(take) }
+            Delete { listening.close(); app.delete(take) }
         }
         take.rated?.let { Scores(it) }
         if (take.macId == null && take.state in setOf(State.Kept, State.Filing) && !app.models.ready) Models(app)

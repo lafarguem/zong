@@ -15,6 +15,7 @@ It's told {"do": …}:
                            `tab`, then get the tab Songsterr has
   keep-original / drop-original  (title)   whether to use it, after "original" with `unlike`
   remove-original  (title)
+  undo                             the last thing deleted, while "gone" says so
   tab  (title, file, track)   sing along to that tab, or to another track of the one it has, or without either, to
                            the one Songsterr has
   wait-tab / stop-waiting  (title)   for the tab the To Zong bookmark sends from songsterr.com (songsterr.py)
@@ -49,6 +50,7 @@ It says {"event": …}:
   microphones  (microphones, chosen, usual)   those connected; the one to record with, None for the Mac's usual one
   settings  (settings, defaults) / saved / unsaved (why, moves)
   restart                          to be started again: the library is another
+  gone  (text)                     what was just deleted, while "undo" brings it back; null once it doesn't
   note  (text) / done  (text)      what went on, and that what was asked is done
   error  (text)                    what couldn't be
 
@@ -71,13 +73,30 @@ import urllib.request
 from collections import Counter
 from collections.abc import Callable
 from contextlib import contextmanager
-from dataclasses import asdict, fields
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from pathlib import Path
 
 from mutagen import MutagenError
 
-from zong import audio, config, feedback, filing, genius, library as lib, microphones, models, originals, phone, shelf, songsterr, youtube, ytdlp, zong_core
+from zong import (
+    audio,
+    config,
+    feedback,
+    files,
+    filing,
+    genius,
+    library as lib,
+    microphones,
+    models,
+    originals,
+    phone,
+    shelf,
+    songsterr,
+    youtube,
+    ytdlp,
+    zong_core,
+)
 from zong.library import Library
 from zong.listener import Listener
 
@@ -106,8 +125,9 @@ def _suggested_microphone() -> str | None:
 _JOBS = {"songs": "window", "song": "window", "serve": "serve", "prepare": "window", "compare": "ahead", "settings": "window", "save": "window",
          "microphones": "sound", "microphone": "sound",
          "phone": "window",
-         "add-song": "window", "remove-song": "window", "delete-take": "window", "discard": "window", "remove-original": "window", "remove-tab": "window", "drop-original": "window",
+         "add-song": "window", "remove-song": "window", "delete-take": "window", "discard": "window", "remove-original": "window", "remove-tab": "window", "undo": "window", "drop-original": "window",
          "search": "online", "original": "online", "add": "files", "keep-original": "models", "tab": "models", "wait-tab": "window", "stop-waiting": "window"}
+UNDO_FOR = 7.0  # seconds what's deleted can be brought back
 RELEASE = "https://api.github.com/repos/lafarguem/zong/releases/latest"
 
 
@@ -132,6 +152,32 @@ class Session(phone.Session):
     def __init__(self, say):
         super().__init__()
         self._say = say
+        self._hidden: set[str] = set()  # those deleted, as long as that can be undone
+
+    def hide(self, take: str) -> None:
+        with self._changed:
+            self._hidden.add(take)
+        self.show()
+
+    def unhide(self, take: str) -> None:
+        with self._changed:
+            self._hidden.discard(take)
+        self.show()
+
+    def hidden(self, take: str) -> bool:
+        return take in self._hidden
+
+    def of(self, path: Path) -> str | None:
+        """The take whose recording that is."""
+        with self._changed:
+            return next((take for take, entry in self._takes.items() if entry.get("path") == str(path)), None)
+
+    def path(self, take: str) -> Path:
+        with self._changed:
+            return Path(self._takes[take]["path"])
+
+    def takes(self) -> list[dict]:
+        return [take for take in super().takes() if take["id"] not in self._hidden]
 
     def add(self, raw: Path, started: datetime, seconds: float, status: str, song: str | None = None) -> str:
         take = super().add(raw, started, seconds, status, song)
@@ -160,6 +206,13 @@ class Session(phone.Session):
     def show(self) -> None:
         with self._changed:  # so that they're sent in the order they changed
             self._say("takes", takes=self.takes())
+
+
+@dataclass
+class Gone:
+    """What was just deleted: how to bring it back, or be done with it once that isn't asked any more."""
+    back: Callable[[], None]
+    settle: Callable[[], None]
 
 
 class Window(Listener):
@@ -231,6 +284,7 @@ class App:
         self._waiting: tuple[str, songsterr.Waiting] | None = None  # for the bookmark: for which song's tab
         self._adding = 0  # how many times recordings are being looked through
         self._added: dict[str, str] = {}  # the fingerprints of those given to the Filer -> their id in the session
+        self._gone: Gone | None = None  # used by the "window" thread alone, until it's over
         self._scratch: Path | None = None  # where downloads go: each is deleted once it's followed
         data, uv = os.environ.get("ZONG_DATA"), os.environ.get("ZONG_UV")  # from the app (main.rs)
         self._ytdlp = ytdlp.YtDlp(Path(data) / "yt-dlp", Path(uv)) if data and uv else None
@@ -268,6 +322,7 @@ class App:
         self._library = Library(Path(os.environ.get("ZONG_DIR") or settings.library), settings.take_format)
         self.microphone = os.environ.get("ZONG_DEVICE") or settings.device
         self._lock = filing.recover(self.songs)
+        self.songs.finish_deleting()
         self._files = filing.Filer(self.songs, settings, self.session, os.environ.get("ZONG_LANGUAGE"),
                                   Window(self.say))
         self.hello()
@@ -344,7 +399,7 @@ class App:
 
     def _left(self) -> list[tuple[Path, datetime, str]]:
         return [found for found in filing.waiting(self.songs)
-                if self.session.status(found[0].name) in (None, "failed", "kept")]
+                if self.session.status(found[0].name) in (None, "failed", "kept") and not self.session.hidden(found[0].name)]
 
     def do(self, asked: dict) -> None:
         """Does what the window asks. Anything it can't make sense of is ignored."""
@@ -549,7 +604,29 @@ class App:
         except (ValueError, OSError) as e:
             self.say("added-song", why=str(e))
 
+    def _hold(self, said: str, gone: Gone) -> None:
+        """Something was deleted: for a while, it can be undone."""
+        self._gone = gone
+        self.say("gone", text=said)
+        later = threading.Timer(UNDO_FOR, lambda: self._jobs["window"].put(("settle", {"gone": gone})))
+        later.daemon = True
+        later.start()
+
+    def _settle(self, gone: Gone | None = None) -> None:
+        """What was deleted last is, for good. With `gone`, only if that's still it."""
+        if (last := self._gone) and gone in (None, last):
+            self._gone = None
+            self.say("gone", text=None)
+            last.settle()
+
+    def _undo(self) -> None:
+        if last := self._gone:
+            self._gone = None
+            self.say("gone", text=None)
+            last.back()
+
     def _remove_song(self, title: str) -> None:
+        self._settle()
         if title in self._referring:
             return self.say("error", text="Its original is still being set. Try again once that's done.")
         if not self.songs.remove_song(title):
@@ -557,19 +634,70 @@ class App:
         self._songs()
 
     def _delete_take(self, file: str, title: str | None = None) -> None:
-        if (path := self.songs.delete_take(title, file)) is None:
+        self._settle()
+        songs = self.songs
+        path = next((path for path in (songs.songs().get(title, []) if title else songs.unsorted()) if path.name == file), None)
+        if path is None:
             self.say("error", text="That take isn't there anymore.")
-        else:
-            self.session.forget(path)
-            Window(self.say).deleted()
+            return self._refresh()
+        take = self.session.of(path)
+
+        def back() -> None:
+            songs.bring_back(path)
+            if take:
+                self.session.unhide(take)
+            self._refresh()
+
+        def settle() -> None:
+            songs.bring_back(path)  # it goes to the Trash from there, for Finder to put it back there
+            try:
+                songs.delete_take(title, file)
+            except OSError:  # it's kept, then
+                if take:
+                    self.session.unhide(take)
+                self._refresh()
+                raise
+            if take:
+                self.session.remove(take)
+
+        songs.put_aside(path)
+        if take:
+            self.session.hide(take)
+        self._hold("Take deleted", Gone(back, settle))
         self._refresh()
 
     def _discard(self, take: str) -> None:
-        """A take of this session that isn't filed."""
-        if self.session.status(take) in (None, "filed"):
+        """A take of this session that isn't filed. If it's being, that goes on while it can be undone. One you already had is only left where it is."""
+        self._settle()
+        session, songs = self.session, self.songs
+        if session.status(take) in (None, "filed"):
             return
-        phone.discard(self.session, self.songs, take)
-        Window(self.say).deleted()
+        if session.path(take).parent != songs.incoming:
+            phone.discard(session, songs, take)
+            return
+
+        def back() -> None:
+            session.unhide(take)
+            self.count_waiting()
+
+        def settle() -> None:
+            try:
+                status = session.status(take)
+                if status == "filed":  # meanwhile
+                    path = session.path(take)
+                    songs.delete_take(None if lib.is_unsorted(path.parent.name) else path.parent.name, path.name)
+                    session.remove(take)
+                    self._refresh()
+                elif status == "question":
+                    session.drop(take)
+                    session.answer(take, {"delete": True})
+                elif status:
+                    phone.discard(session, songs, take)
+            finally:
+                session.unhide(take)
+
+        session.hide(take)
+        self._hold("Take deleted", Gone(back, settle))
         self.count_waiting()
 
     def _refresh(self) -> None:
@@ -807,14 +935,35 @@ class App:
             self._set(title, "")
 
     def _remove_original(self, title: str) -> None:
-        self.songs.remove_original(title)
-        self._set(title, "Original removed.")
+        self._settle()
+        songs, parts = self.songs, self.songs.original_files(title)
+
+        def back() -> None:
+            if not songs.has_original(title):  # another was set meanwhile
+                songs.bring_back(*parts)
+            self._set(title, "")
+
+        songs.put_aside(*parts)
+        self._hold("Original removed", Gone(back, lambda: songs.throw_away(*parts)))
+        self._set(title, "")
 
     def _remove_tab(self, title: str) -> None:
-        if (original := self.songs.original(title)) and original.tab:
-            self.songs.set_tab(title, None)
-            originals.time_lyrics(self.songs, title)
-        self._set(title, "Tab removed.")
+        self._settle()
+        songs, file = self.songs, self.songs.original_files(title)[0]
+        if not (original := songs.original(title)) or not original.tab:
+            return self._set(title, "")
+        before = file.read_text()
+        songs.set_tab(title, None)
+        originals.time_lyrics(songs, title)
+        without = file.read_text()
+
+        def back() -> None:
+            if file.exists() and file.read_text() == without:  # it wasn't changed since
+                files.replace_text(file, before)
+            self._set(title, "")
+
+        self._hold("Tab removed", Gone(back, lambda: None))
+        self._set(title, "")
 
     def _set(self, title: str, said: str) -> None:
         self._referring.discard(title)
@@ -949,7 +1098,8 @@ class App:
     def _save(self, settings: dict, move: bool | None = None) -> None:
         """Saves what's changed of the settings. `move` is only known once it's been asked: "unsaved" with `moves`
         asks it."""
-        before = self.settings
+        self._settle()
+        before, token = self.settings, self.settings.genius_token
         known = {f.name for f in fields(config.Config)}
         changed = config.Config(**{**asdict(config.load()), **{key: value for key, value in settings.items() if key in known}})
         for key in config.MARKS:
@@ -995,6 +1145,14 @@ class App:
         self.say("restart" if elsewhere else "saved")
         if not elsewhere:
             self.hello()
+        if token and not before.genius_token:
+            self._hold("Genius token removed", Gone(lambda: self._save_token(token), lambda: None))
+
+    def _save_token(self, token: str) -> None:
+        saved = config.load()
+        saved.genius_token = self.settings.genius_token = token
+        config.save(saved)
+        self._settings()
 
     def _why_stay(self, old: Path, new: Path, move: bool | None) -> dict | None:
         """Why the library can't go to another folder (yet)."""
@@ -1042,6 +1200,10 @@ class App:
             self.filer.join()
         for name, worker in self._workers.items():
             worker.join(5 if name == "online" else None)  # a download was stopped: at most a pause is waited for
+        try:
+            self._settle()
+        except OSError as e:  # the Trash refused it: it's still there
+            print(f"zong: {e}", file=sys.stderr)
         if self._scratch:
             shutil.rmtree(self._scratch, ignore_errors=True)
 

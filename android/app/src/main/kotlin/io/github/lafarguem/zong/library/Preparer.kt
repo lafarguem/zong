@@ -1,5 +1,7 @@
 package io.github.lafarguem.zong.library
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import android.app.Application
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -40,6 +42,8 @@ private class Unfit(why: String) : IOException(why)
 class Preparer(private val app: Application, private val originals: Originals, private val songs: Songs, private val youtube: YouTube, private val listener: Listener,
                private val shared: Shared, private val scope: CoroutineScope) {
     var changed: () -> Unit = {}  // a song's original isn't the same any more
+    var starting: () -> Unit = {}  // …or is about to be another
+    private val turn = Mutex()  // one change at a time
     /** What's being done to a song's tab, or why it couldn't be. */
     val said = mutableStateMapOf<String, Said>()
     data class Said(val what: String, val busy: Boolean)
@@ -48,6 +52,7 @@ class Preparer(private val app: Application, private val originals: Originals, p
 
     /** Has a recording picked on this phone set as a song's original. */
     fun add(title: String, artist: String?, file: Uri, then: () -> Unit) {
+        starting()
         originals.add(Coming(title, artist, null, name(file), Stage.Getting))
         scope.launch {
             val desk = originals.desk(title)
@@ -58,7 +63,10 @@ class Preparer(private val app: Application, private val originals: Originals, p
     }
 
     /** The same, of a video on YouTube. */
-    fun add(title: String, artist: String?, video: Video) = originals.add(Coming(title, artist, video.link, video.title))
+    fun add(title: String, artist: String?, video: Video) {
+        starting()
+        originals.add(Coming(title, artist, video.link, video.title))
+    }
 
     private fun name(file: Uri) = app.contentResolver.query(file, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "A file"
     private fun copy(from: Uri, to: File) = try { app.contentResolver.openInputStream(from)!!.use { read -> to.outputStream().use(read::copyTo) }; true } catch (_: IOException) { false } catch (_: SecurityException) { false }
@@ -171,13 +179,14 @@ class Preparer(private val app: Application, private val originals: Originals, p
 
     private fun tab(title: String, doing: String, none: String, lay: (Original) -> Laid?) {
         if (said[title]?.busy == true) return
+        starting()
         said[title] = Said(doing, true)
         change(title) { original -> original.follow(lay(original) ?: throw Unfit(none)) }
     }
 
     private fun change(title: String, what: (Original) -> Unit) {
         scope.launch {
-            val why = withContext(Dispatchers.IO) {
+            val why = turn.withLock { withContext(Dispatchers.IO) {
                 try {
                     val original = songs.own(title) ?: throw IOException("it's gone")
                     what(original)
@@ -185,7 +194,7 @@ class Preparer(private val app: Application, private val originals: Originals, p
                     withContext(Dispatchers.Main) { originals.keep(about) }
                     null
                 } catch (error: Unfit) { error.message } catch (_: IOException) { "Songsterr can't be reached" } catch (_: JSONException) { "That tab can't be read" } catch (_: Unusable) { "That tab can't be read" }
-            }
+            } }
             if (why == null) { said.remove(title); changed() } else {
                 if (title !in originals.kept) originals.forget(title)  // the Mac's stays as it is
                 said[title] = Said(why, false)

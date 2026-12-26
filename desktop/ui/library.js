@@ -180,7 +180,7 @@ function toLearn(title, original) {
 function removing(title, original) {
   const row = make("div", undefined, "row removing");
   const remove = () => { about.delete(title); looked.delete(title); wanted = opened = null; closeTake(); send("remove-song", { title }); };
-  row.append(destroys("Remove song", remove, original ? "Remove the song and its original?" : undefined));
+  row.append(destroys("Remove song", () => confirming(`Remove “${title}”?`, original ? "Its original goes too. It has no takes." : "It has no takes.", "Remove", remove)));
   return row;
 }
 
@@ -518,7 +518,7 @@ function referring(title, original) {
       [name, () => ask("tab", { track: name }), name === original.tab]), { right: true })] : [];
     box.append(option("Melody track", original.tab, ...others));
   }
-  box.append(destroys("Remove original", () => send("remove-original", { title })));  // it can take a minute to set again
+  box.append(destroys("Remove original", () => send("remove-original", { title })));
   return box;
 }
 

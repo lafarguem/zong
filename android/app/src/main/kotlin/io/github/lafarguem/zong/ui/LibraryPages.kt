@@ -141,7 +141,7 @@ import kotlinx.coroutines.launch
 }
 
 @Composable private fun Takes(app: Zong, places: Places, scroll: LazyListState) {
-    val here = app.takes.all.filter(Take::pending)
+    val here = app.takes.shown.filter(Take::pending)
     val filed = remember(app.songs.all) { app.songs.all.flatMap(Song::takes).sortedByDescending(Filed::recorded) }
     LazyColumn(Modifier.fillMaxSize(), scroll) {
         if (here.isEmpty() && filed.isEmpty()) item { Box(Modifier.padding(horizontal = EDGE)) { Nothing(app, places, "No takes yet.") } }
@@ -163,7 +163,7 @@ import kotlinx.coroutines.launch
         val found = app.songs.all.filter { it.title.contains(asked.trim(), ignoreCase = true) }
         if (found.isEmpty() && app.songs.all.isNotEmpty()) item { Text("No matches.", Type.body, colors.dim, Modifier.padding(horizontal = EDGE, vertical = 10.dp)) }
         items(found, Song::title) { song ->
-            val coming = app.originals.coming(song.title)
+            val coming = app.coming(song.title)
             Row(song.title, coming?.said() ?: takes(song), song.rating,
                 urgent = coming?.stage == Stage.Unlike || coming?.stage == Stage.Failed, progress = app.settingShare(coming)) { places.song = song.title }
         }
