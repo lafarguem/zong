@@ -63,13 +63,14 @@ import java.io.IOException
         ?.let { take -> app.songs[take.song.orEmpty()]?.takes?.find { it.here?.id == take.id || it.recorded == stamp(take.started) } }
     LaunchedEffect(moved) { if (moved != null) places.take = Shown.Filed(moved.song, moved.file) }
     val (one, other) = was
+    val listening = remember(shown) { Listening() }
     Drawer(below, filed != null || here != null || moved != null, { places.take = null }, {
         key(shown) {
-            Listening(app, shown, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 14.dp)) {
+            Listening(app, shown, listening, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 14.dp)) {
                 if (one != null) app.songs.audio(one, app.sync.mac) else app.takes.file(other!!)
             }
         }
-    }) { if (one != null) FiledTake(app, one) else if (other != null) HereTake(app, other) }
+    }) { if (one != null) FiledTake(app, one, listening) else if (other != null) HereTake(app, other) }
 }
 
 /** Deletes a take or an original, if it's tapped again within a moment. */
@@ -103,11 +104,11 @@ import java.io.IOException
     }
 }
 
-@Composable private fun FiledTake(app: Zong, take: Filed) = Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
+@Composable private fun FiledTake(app: Zong, take: Filed, listening: Listening) = Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
     Heading(take.song, "Take ${take.number} · ${day(take.recorded)}${if (take.sungAlong) " · sung along" else ""}") { Delete { app.sync.delete(take) } }
     Scores(take.rated)
-    Lines("Furthest from the melody", take.rated.furthest)
-    Lines("Closest to the melody", take.rated.closest)
+    Lines("Furthest from the melody", take.rated.furthest, app.recorder.now == null, listening::playFrom)
+    Lines("Closest to the melody", take.rated.closest, app.recorder.now == null, listening::playFrom)
 }
 
 /** What sorts takes is being downloaded, or it's asked whether it may be, over mobile data. */
@@ -155,21 +156,27 @@ import java.io.IOException
     }
 }
 
-@Composable private fun Lines(name: String, lines: List<Line>) {
+/** Lines that stand out, whole however long they are. Tapped, one is `played` from when it's sung, in seconds. */
+@Composable private fun Lines(name: String, lines: List<Line>, playable: Boolean, played: (Float) -> Unit) {
     if (lines.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(name, Type.strong)
-        for (line in lines) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-            Text(line.time, Type.body, colors.dim)
-            Text(line.text, Type.body, modifier = Modifier.weight(1f), lines = 1)
-            Text(line.off, Type.strong)
+    Column {
+        Text(name, Type.strong, modifier = Modifier.padding(bottom = 4.dp))
+        for (line in lines) Row(Modifier.fillMaxWidth().tap(playable) { played(sungAt(line)) }.padding(vertical = 4.dp), Arrangement.spacedBy(12.dp)) {
+            Text(line.time, Type.body, colors.dim, Modifier.alignByBaseline())
+            Text(line.text, Type.body, modifier = Modifier.weight(1f).alignByBaseline())
+            Text(line.off, Type.strong, modifier = Modifier.alignByBaseline())
         }
     }
 }
 
+/** A second before it, not to miss its start. */
+private fun sungAt(line: Line): Float {
+    val (minutes, seconds) = line.time.split(":").map(String::toInt)
+    return maxOf(0f, minutes * 60f + seconds - 1)
+}
+
 /** Plays a recording: `file` gets it, which may take a moment. */
-@Composable private fun Listening(app: Zong, key: Any, modifier: Modifier, file: () -> File) {
-    val listening = remember(key) { Listening() }
+@Composable private fun Listening(app: Zong, key: Any, listening: Listening, modifier: Modifier, file: () -> File) {
     val busy = app.recorder.now != null  // it would be heard on the take
     val shape by produceState<List<Float>?>(null, key, listening.file) {
         val from = listening.file ?: (key as? Shown.Here)?.let { file() } ?: return@produceState
@@ -214,12 +221,15 @@ import java.io.IOException
     var file by mutableStateOf<File?>(null); private set
     private var player: MediaPlayer? = null
     private var moving = false  // to `at`: it isn't there yet
+    private var start: Float? = null  // how many seconds in it's to start, once it's opened and that's known to be where
 
     suspend fun play(from: File) {
         if (!wanted) return
         file = from
         val player = player ?: opened(from).also {
             player = it
+            start?.let { seconds -> at = (seconds * 1000 / maxOf(1, it.duration)).coerceIn(0f, 1f) }
+            start = null
             if (at > 0) move(it)
         }
         seconds = player.duration / 1000f
@@ -244,7 +254,13 @@ import java.io.IOException
     /** `to`: from 0 to 1. It's played from there once it plays, if it doesn't. */
     fun seek(to: Float) {
         at = to.coerceIn(0f, 1f)
+        start = null
         player?.let(::move)
+    }
+
+    fun playFrom(seconds: Float) {
+        player?.let { seek(seconds * 1000 / maxOf(1, it.duration)) } ?: run { start = seconds }
+        wanted = true
     }
 
     private fun move(player: MediaPlayer) {

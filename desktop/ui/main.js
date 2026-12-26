@@ -108,6 +108,9 @@ function twice(text, sure, act) {
   return made;
 }
 
+const SKIP = 5;  // seconds the arrows go back or on
+let playedLast = null;  // the recording the arrows move in: the last one played, for as long as it's on the page
+
 const GONE = "Couldn't play that take. It may have been moved or deleted.";
 
 /** What plays a recording, and shows where it is in it. `box` holds its play button, and shows whether it's playing. */
@@ -128,7 +131,8 @@ function playback(path, box, name, seconds) {
   };
   player.ontimeupdate = moved;
   at.oninput = () => { player.currentTime = at.value; moved(); };
-  player.onplay = () => { playing(); for (const other of document.querySelectorAll("audio")) if (other !== player) other.pause(); };
+  const skip = (by) => { player.currentTime = Math.min(at.max, Math.max(0, player.currentTime + by)); moved(); };
+  player.onplay = () => { playing(); playedLast = { bar, skip }; for (const other of document.querySelectorAll("audio")) if (other !== player) other.pause(); };
   player.onpause = playing;
   bar.append(now, at, all);
   player.preload = "metadata";
@@ -136,6 +140,15 @@ function playback(path, box, name, seconds) {
   playing();
   return { player, bar };
 }
+
+// ← and → go back and on in the recording last played, paused or not. The graph and what's typed in keep them for themselves.
+document.addEventListener("keydown", (event) => {
+  const step = { ArrowLeft: -SKIP, ArrowRight: SKIP }[event.key], bar = playedLast?.bar;
+  if (!step || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || !bar?.offsetParent || bar.closest("[inert]")) return;
+  if (event.target.closest("input, textarea, select, .menu, dialog") && !bar.contains(event.target)) return;
+  event.preventDefault();
+  playedLast.skip(step);
+});
 
 /** A play button, not yet of anything. */
 function playButton(pressed) {

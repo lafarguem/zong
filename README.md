@@ -63,6 +63,8 @@ drag Zong into Applications.
   a tab from Songsterr or a Guitar Pro file, and which of its tracks to sing along to. **Add… → Originals for several
   songs** does them in one go. The first time, it installs yt-dlp for that (about 110 MB), which it then keeps
   up to date by itself.
+- **Listening to a take,** a click on one of its lines plays it from there, and once it's played, ← and → go 5 seconds back and
+  on.
 - **Find a song,** above every list of songs, narrows it as you type, whatever the case and accents.
 - **Recording, singing along and tuning each have their own microphone,** picked there and kept for the next time. While
   the one picked isn't connected, the Mac's usual one stands in for it. Singing along, your pitch can be read from one
