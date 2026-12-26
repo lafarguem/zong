@@ -3,6 +3,7 @@ package io.github.lafarguem.zong.sound
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Intent
+import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -11,6 +12,8 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.graphics.applyCanvas
+import androidx.core.graphics.createBitmap
 import io.github.lafarguem.zong.R
 import io.github.lafarguem.zong.opens
 
@@ -32,6 +35,8 @@ interface Played {
  * you're `busy`, recording or singing: it would be heard on the take. */
 class Background(private val app: Application, val busy: () -> Boolean) {
     var played by mutableStateOf<Played?>(null); private set  // until it's closed, playing or not
+    private var told: Triple<String, String, Long>? = null  // what the phone shows of it
+    private val cover by lazy { cover() }
     private val focus = Focus(app, ::pause, ::pause)
     private val notifications = app.getSystemService(NotificationManager::class.java)
     private val service = Intent(app, PlayingService::class.java)
@@ -73,8 +78,12 @@ class Background(private val app: Application, val busy: () -> Boolean) {
     /** Where it is, or how long, isn't what it was. */
     fun tell(one: Played) {
         if (one !== played) return
-        session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, one.name).putString(MediaMetadata.METADATA_KEY_ARTIST, one.under)
-            .putLong(MediaMetadata.METADATA_KEY_DURATION, if (one.length > 0) (one.length * 1000).toLong() else -1).build())
+        val now = Triple(one.name, one.under, if (one.length > 0) (one.length * 1000).toLong() else -1)
+        if (now != told) {  // not each time it's moved: the cover goes with it
+            session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, now.first).putString(MediaMetadata.METADATA_KEY_ARTIST, now.second)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, now.third).putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover).build())
+            told = now
+        }
         val state = when { !one.playing -> PlaybackState.STATE_PAUSED; one.length > 0 -> PlaybackState.STATE_PLAYING; else -> PlaybackState.STATE_BUFFERING }
         session.setPlaybackState(PlaybackState.Builder().setState(state, (one.now * 1000).toLong(), if (state == PlaybackState.STATE_PLAYING) 1f else 0f)
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
@@ -92,7 +101,17 @@ class Background(private val app: Application, val busy: () -> Boolean) {
         notifications.cancel(PlayingService.NOTIFICATION)
     }
 
+    /** The app's icon, as an album's cover: to the edges, where a launcher would cut it to its own shape. */
+    private fun cover(): Bitmap {
+        val around = COVER / 4  // an icon's layers are half as large again as what's seen of them
+        return createBitmap(COVER, COVER).applyCanvas {
+            drawColor(app.getColor(R.color.logo))
+            app.getDrawable(R.drawable.logo)?.apply { setBounds(-around, -around, COVER + around, COVER + around) }?.draw(this)
+        }
+    }
+
     private companion object {
+        const val COVER = 480  // pixels
         const val SKIP = 10.0
         const val BACK = "back"
         const val ON = "on"

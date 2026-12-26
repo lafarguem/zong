@@ -140,17 +140,19 @@ import java.io.File
     var name by remember { mutableStateOf("") }
     Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(16.dp)) {
         Heading(when (take.state) {
+            State.Short -> KEEP
             State.Question -> "Which song is this?"
             State.Filed -> take.song ?: "Unsorted"
             State.Failed -> couldnt(take)
             State.Filing -> if (take.song == null) "Sorting…" else "Rating…"
             else -> take.song ?: "Waiting"
-        }, "${time(take.started)}${if (take.sungAlong) " · sung along" else ""}") {
+        }, "${time(take.started)}${if (take.state == State.Short) " · ${clock(take.seconds.toInt())}" else ""}${if (take.sungAlong) " · sung along" else ""}") {
             Delete { listening.close(); app.sync.delete(take) }
         }
         take.rated?.let { Scores(it) }
         if (take.macId == null && take.state in setOf(State.Kept, State.Filing) && !app.models.ready) Models(app)
         else if (take.state == State.Filing) Progress(app.takes.progress(take) ?: 0f)
+        if (take.state == State.Short) Slab("Keep", Modifier.fillMaxWidth()) { app.sync.keep(take) }
         if (take.state == State.Failed) {
             take.why?.let { Text(it, Type.body, colors.dim) }
             Slab("Try again", Modifier.fillMaxWidth()) { app.sync.again(take) }

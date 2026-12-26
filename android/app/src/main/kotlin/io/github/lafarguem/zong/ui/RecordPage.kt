@@ -62,13 +62,16 @@ interface May {
 @Composable fun TakeRow(app: Zong, take: Take, onClick: () -> Unit) = Row(when (take.state) {
     State.Recording, State.Kept, State.Waiting -> if (app.gettingFor(take)) "Downloading the models…" else take.song ?: "Waiting"
     State.Filing -> if (take.song == null) "Sorting…" else "Rating…"
+    State.Short -> KEEP
     State.Question -> "Which song is this?"
     State.Failed -> couldnt(take)
     State.Filed -> take.song ?: "Unsorted"
-}, "${time(take.started)} · ${clock(take.seconds.toInt())}", take.rated?.overall, urgent = take.state == State.Question || take.state == State.Failed, progress = if (take.state == State.Filing) app.takes.progress(take) ?: 0f else if (app.gettingFor(take)) app.models.got.toFloat() else null, onClick = onClick)
+}, "${time(take.started)} · ${clock(take.seconds.toInt())}", take.rated?.overall, urgent = take.state == State.Short || take.state == State.Question || take.state == State.Failed, progress = if (take.state == State.Filing) app.takes.progress(take) ?: 0f else if (app.gettingFor(take)) app.models.got.toFloat() else null, onClick = onClick)
 
 /** Whether it waits for the models to be downloaded. */
 private fun Zong.gettingFor(take: Take) = take.state == State.Kept && sorter.busy && !models.ready
+
+const val KEEP = "Keep this take?"
 
 /** Its song may be known: then it's only that it can't be rated. */
 fun couldnt(take: Take) = if (take.song == null) "Couldn't be sorted" else "Couldn't be rated"

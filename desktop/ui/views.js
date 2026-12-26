@@ -66,7 +66,7 @@ function showSung() {
   const take = sung && session.find((one) => one.song === singing.title() && !sung.has(one.id)), place = $("s-take");
   if (!take) return place.replaceChildren();
   if (take.status === "short") {
-    return place.replaceChildren(make("span", `Keep these ${Math.round(take.seconds)} seconds?`), ...keeping(take));
+    return place.replaceChildren(make("span", `${KEEP} ${clock(take.seconds)}`), ...keeping(take));
   }
   const { take: number, overall } = take.result || {}, rated = typeof overall === "number" ? ` · ${overall.toFixed(1)}` : "";
   const open = button(take.status === "filed" ? `Take ${number}${rated}` : take.status === "failed" ? "The take wasn't filed" : "Rating your take…", () => openSung(take));

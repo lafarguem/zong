@@ -544,6 +544,9 @@ the melody along it when it's there; without it, the phone does, once it has dow
 A take you play on the phone, on its own or over the melody, goes on when you lock it or go to another app, with the phone's own
 controls for what's playing. Swiping Zong away stops it.
 
+The Mac and the phone do the same with a take you stop. With less than 20 s of playing in it, the silence around it left out, it may be a false start: they ask
+whether to keep it before anything is done with it. A silent one isn't kept, and they say so; one under 1.5 s is a slip of the finger, and is dropped.
+
 On both the Mac and the phone, a take you play stays in a bar at the bottom while you look at something else in Zong, playing or paused: click it to
 go back to the take, or its × to stop it. Recording stops it too. On the phone, that bar is the
 take's drawer, closed: drag it up to open it. Another take's drawer, opened meanwhile, comes over it, as over the red bar of a take being recorded.

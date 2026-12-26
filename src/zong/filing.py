@@ -19,7 +19,7 @@ from zong.feedback import Rated
 from zong.library import Library, raw_time
 from zong.listener import Listener
 
-MIN_TAKE_SECONDS = 20
+MIN_TAKE_SECONDS = zong_core.limits().short_take
 AUDIO_SUFFIXES = frozenset({".aac", ".aif", ".aifc", ".aiff", ".caf", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"})
 
 
@@ -102,14 +102,9 @@ def why_not_a_song(path: Path, listener: Listener) -> str | None:
     return None
 
 
-def silent(samples: np.ndarray) -> bool:
-    """Whether a recording holds nothing at all, as when the microphone isn't allowed."""
-    return samples.size == 0 or bool(abs(samples).max() < 1e-4)
-
-
-def playing_seconds(samples: np.ndarray, start: float, end: float) -> float:
-    """How long a take plays, given its audio.playing_bounds(): all of it when they found nothing."""
-    return end - start if end > start else len(samples) / audio.SAMPLE_RATE
+def recorded(samples: np.ndarray) -> zong_core.Recorded:
+    """What a take just recorded is worth, and how long it's played, as the phone app tells too (core/src/take.rs)."""
+    return zong_core.recorded_in(samples.astype("<f4").tobytes(), audio.SAMPLE_RATE)
 
 
 # Filing it

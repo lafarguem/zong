@@ -20,14 +20,22 @@ class TakesTest {
         return take
     }
 
+    private fun end(takes: Takes, take: Take) = takes.end(take, takes.worth(take))
+
     @Test fun `a take cut short is kept, but not a slip of the finger`() {
         val takes = Takes(folder.root)
-        val (long, short) = record(takes, 3.0) to record(takes, 0.5)
+        val (long, short) = record(takes, 21.0) to record(takes, 0.5)
         val again = Takes(folder.root)  // the app was killed meanwhile
         assertEquals(listOf(long.id), again.all.map(Take::id))
         assertEquals(State.Kept, again.all[0].state)
-        assertEquals(3.0, again.all[0].seconds, 0.01)
+        assertEquals(21.0, again.all[0].seconds, 0.01)
         assertNull(again[short.id])
+    }
+
+    @Test fun `it's asked whether to keep a short one`() {
+        val takes = Takes(folder.root)
+        assertEquals(State.Short, end(takes, record(takes, 3.0))!!.state)
+        assertEquals(State.Short, Takes(folder.root).all[0].state)
     }
 
     @Test fun `a take that can't be mended isn't deleted`() {
@@ -35,7 +43,7 @@ class TakesTest {
         val take = record(takes, 3.0)
         val file = takes.file(take)
         file.setWritable(false)
-        val kept = takes.end(take)
+        val kept = end(takes, take)
         file.setWritable(true)
         assertNotNull(kept)
         assertEquals(3.0, kept!!.seconds, 0.01)
@@ -44,7 +52,7 @@ class TakesTest {
 
     @Test fun `one that can't be written down is still there`() {
         val takes = Takes(folder.root)
-        val take = takes.end(record(takes, 2.0))!!
+        val take = end(takes, record(takes, 2.0))!!
         val own = File(folder.root, take.id)
         own.setWritable(false)  // as when the storage is full
         takes.put(take.copy(state = State.Failed, why = "no"))
@@ -54,7 +62,7 @@ class TakesTest {
 
     @Test fun `why it couldn't be sorted is remembered`() {
         val takes = Takes(folder.root)
-        takes.put(takes.end(record(takes, 2.0))!!.copy(state = State.Failed, why = NOTHING_HEARD))
+        takes.put(end(takes, record(takes, 2.0))!!.copy(state = State.Failed, why = NOTHING_HEARD))
         assertEquals(NOTHING_HEARD, Takes(folder.root).all[0].why)
     }
 }

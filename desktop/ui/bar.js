@@ -166,7 +166,17 @@ function began(kind) {
   $("red-stop").focus({ preventScroll: true });
 }
 
+let ending = 0;
+/** It's stopped. It stays there until there's something to say about it, to turn into that at once: what it leaves, if that takes long. */
+function stopped() {
+  $("red-stop").disabled = true;
+  ending = setTimeout(ended, 1500);
+}
+
 function ended() {
+  clearTimeout(ending);
+  $("red-stop").disabled = false;
+  $("red").classList.remove("starting");
   taking = null;
   showTaking();
 }
@@ -179,6 +189,8 @@ function showTaking() {
   if (taking && !red.classList.contains("up")) {  // it starts as large as it will be
     red.style.transition = "none";
     red.classList.toggle("open", open);
+    red.classList.toggle("starting", open);  // the view turns red, and its Record button becomes Stop
+    if (open) raise(red, true);
     red.getBoundingClientRect();
     red.style.transition = "";
   }

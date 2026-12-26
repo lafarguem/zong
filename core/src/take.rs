@@ -4,7 +4,7 @@
 
 use crate::{
     chords::chords,
-    compare::{Heard, HeardWord},
+    compare::{Heard, HeardWord, SHORT_TAKE},
     follow::contour,
     instrument::Instrument,
     live::peak,
@@ -13,7 +13,7 @@ use crate::{
     melody::Note,
     rating::{self, HOP, median, own_tuning, stretches},
     sound::{Resampler, bytes, floats},
-    wav::{Failed, Wav, mixed, samples, sides},
+    wav::{Failed, Frames, Wav, mixed, samples, sides},
 };
 use std::{f32::consts::FRAC_1_SQRT_2, sync::Mutex};
 
@@ -239,15 +239,21 @@ pub fn playing_in(samples: &[u8], rate: u32) -> Option<Playing> {
     played(&floats(samples), rate as usize)
 }
 
-/// Within 30 dB of its loud parts, and so is most of the half second around it: key clicks don't count.
+const FRAMES: usize = 20; // how many times a second it's looked at how loud it is
+
+fn loudness(frame: &[f32]) -> f64 {
+    10.0 * (frame.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>() / frame.len() as f64 + 1e-12).log10()
+}
+
 fn played(samples: &[f32], rate: usize) -> Option<Playing> {
-    const FRAMES: usize = 20; // a second
+    let loud: Vec<f64> = samples.chunks_exact(rate / FRAMES).map(loudness).collect();
+    sounding(&loud, samples.len() as f64 / rate as f64)
+}
+
+/// Within 30 dB of its loud parts, and so is most of the half second around it: key clicks don't count.
+fn sounding(loud: &[f64], seconds: f64) -> Option<Playing> {
     const AROUND: f64 = 1.5; // seconds kept before and after
-    let loud: Vec<f64> = samples
-        .chunks_exact(rate / FRAMES)
-        .map(|frame| 10.0 * (frame.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>() / frame.len() as f64 + 1e-12).log10())
-        .collect();
-    let mut sorted = loud.clone();
+    let mut sorted = loud.to_vec();
     sorted.sort_by(f64::total_cmp);
     let at = 0.95 * sorted.len().checked_sub(1)? as f64;
     let (below, above) = (sorted[at as usize], sorted[at.ceil() as usize]);
@@ -255,5 +261,92 @@ fn played(samples: &[f32], rate: usize) -> Option<Playing> {
     let sustained = |i: usize| loud[i.saturating_sub(5)..(i + 5).min(loud.len())].iter().filter(|x| **x > least).count() >= 6;
     let (first, last) = ((0..loud.len()).find(|&i| sustained(i))?, (0..loud.len()).rfind(|&i| sustained(i))?);
     let at = |frame: usize| frame as f64 / FRAMES as f64;
-    Some(Playing { start: (at(first) - AROUND).max(0.0), end: (at(last + 1) + AROUND).min(samples.len() as f64 / rate as f64) })
+    Some(Playing { start: (at(first) - AROUND).max(0.0), end: (at(last + 1) + AROUND).min(seconds) })
+}
+
+/// What a take just recorded is worth.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum Outcome {
+    /// Too short to be one: a slip of the finger. It isn't kept.
+    Slip,
+    /// Nothing was heard, as when the microphone isn't allowed. It isn't kept either, and that's said.
+    Silent,
+    /// It may be a false start: it's asked whether to keep it.
+    Short,
+    Take,
+}
+
+/// The same, and how long it's played, in seconds.
+#[derive(Clone, Copy, Debug, uniffi::Record)]
+pub struct Recorded {
+    pub outcome: Outcome,
+    pub seconds: f64,
+}
+
+/// What becomes of a take once it's recorded, on the Mac and on the phone alike.
+#[uniffi::export]
+pub fn recorded(path: &str) -> Result<Recorded, Failed> {
+    let mut wav = Frames::open(path, FRAMES)?; // piece by piece, as it may be hours long
+    let (mut loud, mut most, mut count) = (Vec::new(), 0f32, 0);
+    while let Some(frame) = wav.next()? {
+        most = frame.iter().fold(most, |most, x| most.max(x.abs()));
+        count += frame.len();
+        if frame.len() == wav.long {
+            loud.push(loudness(&frame));
+        }
+    }
+    Ok(worth(&loud, most, count as f64 / wav.rate as f64))
+}
+
+/// The same, of samples: 32-bit floats, as bytes.
+#[uniffi::export]
+pub fn recorded_in(samples: &[u8], rate: u32) -> Recorded {
+    let (samples, rate) = (floats(samples), rate as usize);
+    let loud: Vec<f64> = samples.chunks_exact(rate / FRAMES).map(loudness).collect();
+    worth(&loud, samples.iter().fold(0f32, |most, x| most.max(x.abs())), samples.len() as f64 / rate as f64)
+}
+
+fn worth(loud: &[f64], most: f32, seconds: f64) -> Recorded {
+    const SLIP: f64 = 1.5; // seconds
+    const NOTHING: f32 = 1e-4;
+    let played = sounding(loud, seconds).map_or(seconds, |playing| playing.end - playing.start);
+    let outcome = match () {
+        () if seconds < SLIP => Outcome::Slip,
+        () if most < NOTHING => Outcome::Silent,
+        () if played < f64::from(SHORT_TAKE) => Outcome::Short,
+        () => Outcome::Take,
+    };
+    Recorded { outcome, seconds: played }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sound from one second to another, in so many of silence.
+    fn sound(from: f64, to: f64, seconds: f64) -> Vec<f32> {
+        (0..(seconds * 16_000.0) as usize).map(|i| if (from..to).contains(&(i as f64 / 16_000.0)) { 0.3 * (i as f32 * 0.1).sin() } else { 0.0 }).collect()
+    }
+
+    #[test]
+    fn a_take_is_worth_what_is_played_of_it() {
+        for (from, to, seconds, outcome) in [
+            (0.0, 1.0, 1.0, Outcome::Slip),
+            (0.0, 0.0, 30.0, Outcome::Silent),
+            (20.0, 25.0, 60.0, Outcome::Short), // most of it is silence
+            (0.0, 25.0, 25.0, Outcome::Take),
+        ] {
+            let samples = sound(from, to, seconds);
+            assert_eq!(recorded_in(&bytes(&samples), 16_000).outcome, outcome);
+            let path = std::env::temp_dir().join(format!("zong-{}-{seconds}-{to}.wav", std::process::id()));
+            let wav = Wav::create(path.to_str().unwrap(), 16_000).unwrap();
+            wav.write(&samples).unwrap();
+            wav.finish().unwrap();
+            let read = recorded(path.to_str().unwrap());
+            std::fs::remove_file(&path).unwrap();
+            let (read, held) = (read.unwrap(), recorded_in(&bytes(&samples), 16_000));
+            assert_eq!(read.outcome, outcome);
+            assert!((read.seconds - held.seconds).abs() < 0.06);
+        }
+    }
 }

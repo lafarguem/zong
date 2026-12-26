@@ -181,7 +181,9 @@ progress:not([value])::-webkit-progress-bar { background: none; }
 #red { --open: 0; --tall: min(var(--clock), var(--room) * .5); --deep: min(64px, var(--room) * .22); overflow: hidden; background: var(--hot); color: var(--ink);
        height: calc(var(--foot) + var(--open) * (100vh - 50px - var(--foot))); }
 #red.open { --open: 1; }
-#red.open:not(.up) { transform: none; opacity: 0; }  /* the whole view turns red, and back: it doesn't slide */
+/* The whole view turns red, and back: it doesn't slide. What's on it goes first, not to be read through what comes. */
+#red.open:not(.up) { transform: none; opacity: 0; transition: opacity .3s ease-in-out .08s, visibility 0s .4s; }
+#red.open:not(.up) > * { opacity: 0; transition: opacity .12s ease-out; }
 #red > * { position: absolute; margin: 0; }
 #red button { border: 0; color: var(--ink); }
 #red :focus-visible { outline-color: var(--ink); }
@@ -196,6 +198,19 @@ progress:not([value])::-webkit-progress-bar { background: none; }
                  top: calc(13px + var(--open) * (21px + var(--room))); right: calc(var(--right) + var(--open) * (100vw - var(--left) - var(--right) - var(--wide))); text-align: center;
                  border-radius: calc(8px + var(--open) * 6px); background: var(--ink); color: #ffe9e4; font: 800 calc(20px + var(--open) * 38px)/1 var(--heavy); letter-spacing: -.035em; }
 #red #red-stop:hover { background: #000; }
+#red #red-stop { overflow: hidden; }
+#red-stop span { position: relative; display: block; line-height: 1.2; }
+/* As it starts, the view turns red, and its Record button (.slab), at its place, becomes Stop: it grows over its echoes, and one word rolls up as the other comes. */
+#red.starting { animation: redden .3s ease-out; }
+#red.starting > :not(#red-stop) { animation: appear .3s ease-out; }
+#red.starting > #red-stop { animation: stopping .42s cubic-bezier(.3, .7, .2, 1); }
+#red.starting > #red-stop span { animation: roll .42s cubic-bezier(.3, .7, .2, 1); }
+#red.starting > #red-stop span::before { content: attr(data-was); position: absolute; left: 50%; bottom: 250%; translate: -50% 100%; }
+@keyframes roll { from { transform: translateY(150%); } }
+@keyframes redden { from { background-color: transparent; } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes stopping { from { width: min(470px, 100vw - var(--left) - var(--right) - 42px); background: var(--fg); color: var(--bg);
+                             box-shadow: -14px 0 var(--hot), -28px 0 var(--echo2), -42px 0 var(--echo3); } }
 #red-mic, #red-shrink { opacity: calc((var(--open) - .7) / .3); }
 #red-mic { left: var(--left); top: calc(212px + var(--room)); font-weight: 600; }
 #red.loud #red-mic { font-size: 0; }
@@ -440,7 +455,7 @@ tr.close .mark { color: var(--ok); }
   .beside.open > #take-panel { width: 100%; transition: none; }
   #take-panel > div { width: 100%; padding-left: 38px; padding-right: 24px; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } dialog, dialog::backdrop, .menu .list { animation: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } dialog, dialog::backdrop, .menu .list, #red, #red * { animation: none !important; } }
 
 /* The opening (opening.js) */
 #opening { position: fixed; inset: 0; z-index: 10; width: 100vw; height: 100vh; background: var(--bg); }

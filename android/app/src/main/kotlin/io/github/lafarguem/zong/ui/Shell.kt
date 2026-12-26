@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lafarguem.zong.Zong
 import io.github.lafarguem.zong.library.Filed
 import io.github.lafarguem.zong.library.Kind
+import io.github.lafarguem.zong.library.State as Stage
 import io.github.lafarguem.zong.sound.Hearing
 import io.github.lafarguem.zong.sound.Replaying
 import kotlinx.coroutines.launch
@@ -109,6 +110,8 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
     LaunchedEffect(recording) {
         if (full) { places.take = null; open.animateTo(1f, quick()) } else open.snapTo(0f)
     }
+    val short = app.takes.all.firstOrNull { it.state == Stage.Short }?.id
+    LaunchedEffect(short) { if (short != null && recording == null) places.take = Shown.Here(short) }  // just stopped, it's asked whether to keep it
     fun shrink() {
         if (places.tab == Tab.Record) places.tab = Tab.Library
         scope.launch { open.animateTo(0f, quick()) }

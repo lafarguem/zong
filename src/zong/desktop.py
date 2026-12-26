@@ -32,6 +32,7 @@ It says {"event": …}:
   models  (names, bytes)           it can't, until these are downloaded
   downloading  (done)              how much of them is, from 0 to 1; null if it stopped, and "error" says why
   recording / level (seconds, db) / recorded   level: also of what's sung along, with another microphone
+  slipped                          the take just recorded was too short to be one: it isn't kept
   sung-lost                        that one is gone: the take ends there
   takes  (takes)                   those of this session (phone.Session; also "short": keep or discard it?)
   waiting  (count)                 takes recorded before, not filed
@@ -76,7 +77,7 @@ from pathlib import Path
 
 from mutagen import MutagenError
 
-from zong import audio, config, feedback, filing, genius, library as lib, microphones, models, originals, phone, shelf, songsterr, youtube, ytdlp
+from zong import audio, config, feedback, filing, genius, library as lib, microphones, models, originals, phone, shelf, songsterr, youtube, ytdlp, zong_core
 from zong.library import Library
 from zong.listener import Listener
 
@@ -466,16 +467,19 @@ class App:
             self._listening.release()
 
     def _sort(self, raw: Path, started: datetime) -> None:
-        """Files a take just recorded, unless it's silent; if it's short, that's asked first."""
-        samples = audio.load(raw)
-        if filing.silent(samples):
+        """Files a take just recorded, unless it's silent, or a slip of the finger; if it's short, that's asked first."""
+        worth, outcomes = filing.recorded(audio.load(raw)), zong_core.Outcome
+        if worth.outcome is outcomes.SLIP:
+            self.songs.forget(raw)
+            self.say("slipped")
+            return
+        if worth.outcome is outcomes.SILENT:
             self.songs.forget(raw)
             self.say("error", text="The recording was silent, so it wasn't kept. Check that Zong can use the "
                                    "microphone in System Settings → Privacy & Security → Microphone.")
             return
-        playing = filing.playing_seconds(samples, *audio.playing_bounds(samples))
-        short = playing < filing.MIN_TAKE_SECONDS
-        self.session.add(raw, started, playing, "short" if short else "waiting", self.songs.noted(raw).song)
+        short = worth.outcome is outcomes.SHORT
+        self.session.add(raw, started, worth.seconds, "short" if short else "waiting", self.songs.noted(raw).song)
         if not short:
             self.filer.takes.put(raw)
 

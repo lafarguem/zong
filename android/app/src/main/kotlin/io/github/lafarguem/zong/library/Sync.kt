@@ -245,6 +245,12 @@ class Sync(private val app: Application, private val settings: SharedPreferences
         soon()
     }
 
+    /** Keeps a short one: it's sorted, as the others are. */
+    fun keep(take: Take) {
+        takes.put(take.copy(state = State.Kept))
+        recorded()
+    }
+
     /** Has one that couldn't be sorted sorted once more, by whoever tried. */
     fun again(take: Take) {
         if (take.macId != null) later.add(Change.again(take))

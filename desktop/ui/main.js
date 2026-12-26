@@ -261,8 +261,9 @@ const titled = (text) => make("h1", text, text.length > 22 ? "long" : "");
 /** "Rated 7.5/10 · pitch …", without the rating, which is shown on its own. */
 const detailed = (rating) => { const rest = rating.replace(/^Rated [\d.]+\/10( · )?/, ""); return rest && rest[0].toUpperCase() + rest.slice(1); };
 const asks = (take) => take.status === "question" || take.status === "short";
+const KEEP = "Keep this take?";
 const STATES = { filing: "Filing…", skipped: "Skipped", waiting: "Waiting to be filed", kept: "Waiting to be filed", failed: "Not filed",
-                 short: "Keep it?", question: "Which song?", unsure: "Not sure which song" };
+                 short: KEEP, question: "Which song?", unsure: "Not sure which song" };
 
 /** How far along a take being filed is. */
 function progressOf(take) {
@@ -335,7 +336,7 @@ function shownTake(take) {
     parts.push(...lines(WORK_ON, result.furthest, "far"), ...lines(SPOT_ON, result.closest, "close"));
   } else if (take.status === "question") parts.push(titled("Which song is this?"), listenTo(take), question(take));
   else if (take.status === "short") {
-    parts.push(titled("Keep this take?"), listenTo(take));
+    parts.push(titled(KEEP), listenTo(take));
     row.append(...keeping(take, () => goOn(take)));
   } else {
     parts.push(titled(take.song || STATES[take.status] || STATES.waiting), listenTo(take));
@@ -363,6 +364,7 @@ function shownTake(take) {
 
 function showTakes(takes) {
   const known = new Set(session.map((take) => take.id)), fresh = takes.filter((take) => !known.has(take.id));
+  if (recorded && fresh.length && taking) ended();
   const asked = new Set(session.filter(asks).map((take) => take.id)), asking = takes.filter(asks);
   if ((view !== "record" || taking) && view !== "sing" && asking.some((take) => !asked.has(take.id))) toast("A take has a question for you, in Record.");
   document.querySelector("#tabs [data-tab=record]").classList.toggle("asking", asking.length > 0);
@@ -506,7 +508,8 @@ const heard = {
   level({ seconds, db }) {
     if (taking) showLevel(seconds, db);
   },
-  recorded() { recorded = true; ended(); },
+  recorded() { recorded = true; stopped(); },
+  slipped() { unkept(); },
   takes({ takes }) {
     const moved = aloud?.player && !aloud.playing() && takes.find((take) => take.id === aloud.id && take.path !== aloud.path);
     if (moved) {  // its file was, as it was filed
@@ -542,7 +545,10 @@ const heard = {
   },
   done({ text }) { toast(text); },
   note({ text }) { tell(text, toast); },
-  error({ text }) { tell(text, refuse); },
+  error({ text }) {
+    unkept();
+    tell(text, refuse);
+  },
   server(where) { serverIs(where); tuning.prepare().catch(() => {}); },  // it's tried again when Tune is opened
   restart() { say("Opening your library…"); show("record"); invoke("restart"); },
   stopped({ why, asked }) {
@@ -560,6 +566,12 @@ const heard = {
     offer("Restart", start);
   },
 };
+
+/** Nothing comes of the take just recorded. */
+function unkept() {
+  if (recorded && taking) ended();
+  recorded = false;
+}
 
 /** Record has a place of its own for what's to be read at leisure: elsewhere, `aside` says it. */
 function tell(text, aside) {

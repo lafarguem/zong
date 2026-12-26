@@ -71,6 +71,35 @@ pub fn samples(path: &str) -> Result<(Vec<f32>, usize), Failed> {
     Ok((mixed(sides), rate))
 }
 
+/// A WAV read a piece at a time, its sides mixed.
+pub struct Frames {
+    file: std::io::BufReader<File>,
+    channels: usize,
+    pub rate: usize,
+    pub long: usize, // samples in a piece
+}
+
+impl Frames {
+    /// So many pieces a second.
+    pub fn open(path: &str, a_second: usize) -> Result<Self, Failed> {
+        let mut file = std::io::BufReader::new(File::open(path)?);
+        let mut head = [0; HEADER as usize];
+        file.read_exact(&mut head)?;
+        let rate = u32::from_le_bytes([head[24], head[25], head[26], head[27]]).max(1) as usize;
+        Ok(Self { file, channels: usize::from(u16::from_le_bytes([head[22], head[23]]).max(1)), rate, long: (rate / a_second).max(1) })
+    }
+
+    /// None at its end. The last one may be shorter.
+    pub fn next(&mut self) -> Result<Option<Vec<f32>>, Failed> {
+        let wide = 2 * self.channels;
+        let mut bytes = Vec::with_capacity(self.long * wide);
+        self.file.by_ref().take((self.long * wide) as u64).read_to_end(&mut bytes)?;
+        let mixed = |frame: &[u8]| frame.chunks_exact(2).map(|x| f32::from(i16::from_le_bytes([x[0], x[1]])) / 32768.0).sum::<f32>() / self.channels as f32;
+        let samples: Vec<f32> = bytes.chunks_exact(wide).map(mixed).collect();
+        Ok((!samples.is_empty()).then_some(samples))
+    }
+}
+
 pub fn mixed(mut sides: Vec<Vec<f32>>) -> Vec<f32> {
     match sides.pop() {
         Some(last) if !sides.is_empty() => sides[0].iter().zip(&last).map(|(a, b)| (a + b) / 2.0).collect(),

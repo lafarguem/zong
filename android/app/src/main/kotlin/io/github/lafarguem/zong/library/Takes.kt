@@ -14,13 +14,16 @@ import java.util.UUID
 import android.util.Log
 import io.github.lafarguem.zong.sound.RATE
 import uniffi.zong_core.Failed
+import uniffi.zong_core.Outcome
+import uniffi.zong_core.Recorded
+import uniffi.zong_core.recorded
 import java.io.IOException
 
 /** One of a take's recordings: what a microphone heard of it. A take has one; two microphones at once would make two. */
 data class Track(val file: String, val microphone: String)
 
-/** Where a take recorded here is: `Recording`, `Kept` (to be sorted), then as whoever sorts it says: the Mac, or this phone. */
-enum class State { Recording, Kept, Waiting, Filing, Question, Failed, Filed }
+/** Where a take recorded here is: `Recording`, `Short` (it's asked whether to keep it), `Kept` (to be sorted), then as whoever sorts it says: the Mac, or this phone. */
+enum class State { Recording, Short, Kept, Waiting, Filing, Question, Failed, Filed }
 
 /** How a line went, in a take: `off` says how far from the melody it was. */
 data class Line(val time: String, val text: String, val off: String)
@@ -49,7 +52,6 @@ data class Take(
 }
 
 private const val HEADER = 44  // bytes, before a recording's samples
-private const val SHORTEST = 1.5  // seconds: less is a slip of the finger
 
 /** The takes this phone holds, the latest first, each in a folder of its own. Used from the main thread. */
 class Takes(private val folder: File) {
@@ -64,7 +66,7 @@ class Takes(private val folder: File) {
         folder.mkdirs()
         all = folder.listFiles().orEmpty().mapNotNull(::read).sortedByDescending(Take::started)
         for (take in all) when {  // the app was cut short
-            take.state == State.Recording -> end(take)
+            take.state == State.Recording -> end(take, worth(take))
             take.state == State.Filing && take.macId == null -> put(take.copy(state = State.Kept))
         }
     }
@@ -80,17 +82,24 @@ class Takes(private val folder: File) {
         return take
     }
 
-    /** Its recording is over. Null if it's too short to be one: one that only can't be mended is kept. */
-    fun end(take: Take): Take? {
-        val seconds = take.tracks.indices.maxOf { i ->
-            val file = file(take, i)
-            try { mend(file.path) } catch (error: Failed) {
-                Log.w("zong", "a recording can't be mended", error)
-                (file.length() - HEADER).coerceAtLeast(0) / (2.0 * RATE)
-            }
+    /** What one just recorded is worth, as the Mac tells too (core/src/take.rs). It's mended first, if it was cut short: one that can't be is kept. It takes a moment,
+     * off the main thread. */
+    fun worth(take: Take): Recorded {
+        val file = file(take)
+        return try { mend(file.path); recorded(file.path) } catch (error: Failed) {
+            Log.w("zong", "a recording can't be mended", error)
+            Recorded(Outcome.TAKE, (file.length() - HEADER).coerceAtLeast(0) / (2.0 * RATE))
         }
-        if (seconds < SHORTEST) { delete(take.id); return null }
-        return take.copy(seconds = seconds, state = State.Kept).also(::put)
+    }
+
+    /** Its recording is over. Null if it isn't kept. */
+    fun end(take: Take, worth: Recorded): Take? {
+        val state = when (worth.outcome) {
+            Outcome.SLIP, Outcome.SILENT -> { delete(take.id); return null }
+            Outcome.SHORT -> State.Short
+            Outcome.TAKE -> State.Kept
+        }
+        return take.copy(seconds = worth.seconds, state = state).also(::put)
     }
 
     /** What was heard in it, for the Mac, and to be filed once its song is known. */

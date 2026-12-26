@@ -1583,12 +1583,15 @@ def _file_take(src: Path, recorded: datetime, songs: Library, language: str | No
 
 def _worth_keeping(samples: np.ndarray, start: float, end: float) -> bool:
     """Whether a take just recorded is kept: not if it's silent, and if it's short, only if you say so."""
-    if filing.silent(samples):
+    worth = filing.recorded(samples)
+    if worth.outcome is zong_core.Outcome.SLIP:
+        console.print("That was too short to be a take, so it wasn't kept.")
+        return False
+    if worth.outcome is zong_core.Outcome.SILENT:
         console.print("[yellow]The recording is completely silent, so it wasn't kept. Allow your terminal app to "
                       "use the microphone in System Settings → Privacy & Security → Microphone.[/yellow]")
         return False
-    playing = filing.playing_seconds(samples, start, end)
-    if playing < filing.MIN_TAKE_SECONDS and not Confirm.ask(f"Only {playing:.0f}s of playing. Keep this take?", default=False):
+    if worth.outcome is zong_core.Outcome.SHORT and not Confirm.ask(f"Only {worth.seconds:.0f}s of playing. Keep this take?", default=False):
         console.print("Discarded.")
         return False
     return True

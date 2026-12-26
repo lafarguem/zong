@@ -90,7 +90,7 @@ import kotlin.math.roundToInt
     val take = app.takes.all.firstOrNull { it.song == singing.title && it.state != State.Recording }
     Column(Modifier.padding(horizontal = EDGE)) {
         if (!started && take != null) Row(Modifier.fillMaxWidth().tap { places.take = Shown.Here(take.id) }.padding(bottom = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(when (take.state) { State.Filed -> "Take ${app.songs[take.song!!]?.takes?.find { it.here?.id == take.id }?.number ?: ""}"; State.Filing -> "Rating…"; State.Failed -> "Couldn't be rated"; else -> "Waiting" }, Type.name)
+            Text(when (take.state) { State.Filed -> "Take ${app.songs[take.song!!]?.takes?.find { it.here?.id == take.id }?.number ?: ""}"; State.Filing -> "Rating…"; State.Failed -> "Couldn't be rated"; State.Short -> KEEP; else -> "Waiting" }, Type.name)
             take.rated?.overall?.let { Text(outOfTen(it), Type.figures) }
         }
         if (!started && take?.state == State.Filing) Progress(app.takes.progress(take) ?: 0f)

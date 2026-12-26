@@ -15,6 +15,7 @@ import java.util.concurrent.Executors
 import kotlin.math.log10
 import android.util.Log
 import uniffi.zong_core.Failed
+import uniffi.zong_core.Outcome
 import java.io.IOException
 
 /** How loud a take has been, the latest last: what's drawn of it as it's recorded. */
@@ -81,8 +82,12 @@ class Recorder(private val app: Application, private val microphone: Microphone,
         stopping = {
             listening.close()
             writing.execute {
-                try { wav.finish() } catch (error: Failed) { Log.w("zong", "a recording couldn't be finished", error) }  // takes.end() mends it
-                main.post { takes.end(take)?.let(kept) }
+                try { wav.finish() } catch (error: Failed) { Log.w("zong", "a recording couldn't be finished", error) }  // takes.worth() mends it
+                val worth = takes.worth(take)
+                main.post {
+                    takes.end(take, worth)?.let(kept)
+                    if (worth.outcome == Outcome.SILENT) failed = "It was silent, so it wasn't kept. Another app may be using the microphone."
+                }
             }
             writing.shutdown()
         }

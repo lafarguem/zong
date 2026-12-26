@@ -91,11 +91,23 @@ pub struct Limits {
     pub suggested: u32,
     /// Heard in a song's original at least, for its melody to be followed.
     pub fewest_words: u32,
+    /// A take shorter than this, in seconds, may be a false start: it's asked whether to keep it.
+    pub short_take: u32,
 }
+
+pub const SHORT_TAKE: u32 = 20;
 
 #[uniffi::export]
 pub fn limits() -> Limits {
-    Limits { far_cents: FAR, close_cents: CLOSE, match_score: MATCH_SCORE, suggested_score: SUGGESTED_SCORE, suggested: SUGGESTED, fewest_words: FEWEST_WORDS }
+    Limits {
+        far_cents: FAR,
+        close_cents: CLOSE,
+        match_score: MATCH_SCORE,
+        suggested_score: SUGGESTED_SCORE,
+        suggested: SUGGESTED,
+        fewest_words: FEWEST_WORDS,
+        short_take: SHORT_TAKE,
+    }
 }
 
 /// The original's lines sung furthest from the melody (60 cents or more), the furthest first.

@@ -104,6 +104,13 @@ def test_a_short_take_is_kept_or_not_as_you_say(app, zong, tmp_path):
     app.window.wait(lambda: app.window.status() == "question")
 
 
+def test_a_slip_of_the_finger_isnt_kept_nor_asked_about(app, zong, tmp_path):
+    app.mic = recording(tmp_path, "slip.wav", seconds=1)
+    record(app)
+    app.window.wait(lambda: app.window.last("slipped"))
+    assert not zong.library.waiting() and app.window.last("takes")["takes"] == []
+
+
 def test_a_take_is_deleted_while_its_being_filed(app, zong, trashed, monkeypatch):
     separating, go = threading.Event(), threading.Event()
     separate = isolate.separate
