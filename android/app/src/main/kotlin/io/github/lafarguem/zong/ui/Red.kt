@@ -1,6 +1,10 @@
 package io.github.lafarguem.zong.ui
 
 import kotlin.math.hypot
+import kotlin.math.ceil
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.Rect
 import android.app.Activity
@@ -134,12 +138,25 @@ private const val FULL = 0.75f  // how far it's grown once it's all red: then co
 private val EVENLY = CubicBezierEasing(0.3f, 0f, 0.7f, 1f)  // it sets off and ends gently, and never leaps in between
 private fun come(grown: Float) = ((grown - FULL) / (1 - FULL)).coerceIn(0f, 1f)
 
-@Composable private fun Wave(loudness: Loudness, color: Color, modifier: Modifier) = Canvas(modifier) {
-    val (wide, apart) = 3.dp.toPx() to 6.dp.toPx()
-    loudness.count  // drawn again as it grows
-    for (i in 0 until (size.width / apart).toInt()) {
-        val high = wide + (size.height - wide) * loudness[i]
-        drawRoundRect(color, Offset(size.width - (i + 1) * apart, (size.height - high) / 2), Size(wide, high), CornerRadius(wide))
+/** How loud it's been, a bar for each moment, the latest on the right. They glide to the left at every frame: a step for each new one would be seen. */
+@Composable private fun Wave(loudness: Loudness, color: Color, modifier: Modifier) {
+    var shown by remember(loudness) { mutableFloatStateOf(loudness.count.toFloat()) }
+    LaunchedEffect(loudness) {
+        var last = withFrameNanos { it }
+        while (true) withFrameNanos { now ->
+            shown = loudness.glide(shown, (now - last) / 1e9f)
+            last = now
+        }
+    }
+    Canvas(modifier) {
+        val (wide, apart) = 3.dp.toPx() to 6.dp.toPx()
+        val newest = ceil(shown).toInt()  // it's coming in
+        for (i in 0..(size.width / apart).toInt()) {
+            val x = size.width - apart * (i + 1 + shown - newest)
+            val high = wide + (size.height - wide) * loudness.level(newest - 1 - i)
+            val edge = minOf((size.width - wide - x) / (apart - wide), (x + apart) / apart).coerceIn(0f, 1f)  // it comes and goes gently
+            drawRoundRect(color, Offset(x, (size.height - high) / 2), Size(wide, high), CornerRadius(wide), alpha = edge)
+        }
     }
 }
 

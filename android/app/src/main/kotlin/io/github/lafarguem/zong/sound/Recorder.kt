@@ -25,7 +25,23 @@ class Loudness {
 
     operator fun get(back: Int): Float = if (back < minOf(count, levels.size)) levels[(count - 1 - back) % levels.size] else 0f
 
+    /** The one numbered `at`, from the first; none before it, nor after the last. */
+    fun level(at: Int): Float = if (at in 0 until count) this[count - 1 - at] else 0f
+
     fun add(level: Float) { levels[count % levels.size] = level; count++ }
+
+    /** How many are shown, a moment (in seconds) after `shown` were. They come one by one, and not quite on time: this goes on evenly, a little behind them, a bit
+     * faster or slower as they get ahead or late. */
+    fun glide(shown: Float, moment: Float): Float {
+        val behind = count - shown
+        if (behind > 6 || behind < 0) return (count - BEHIND).coerceAtLeast(0f)  // the screen was off
+        return (shown + moment * (EACH_SECOND + 3 * (behind - BEHIND))).coerceIn(shown, count.toFloat())
+    }
+
+    companion object {
+        const val EACH_SECOND = 20
+        private const val BEHIND = 1.5f
+    }
 }
 
 /** The take being recorded. */
@@ -68,10 +84,10 @@ class Recorder(private val app: Application, private val microphone: Microphone,
                     main.post { fail("It ended there. What came before is kept.", error); end() }
                 }
             }
-            for (x in copy) energy += x * x
-            measured += size
-            count += size
-            if (measured >= RATE / 20) {
+            for (x in copy) {
+                energy += x * x
+                count++
+                if (++measured < RATE / Loudness.EACH_SECOND) continue
                 val level = ((10 * log10(energy / measured + 1e-12) + 55) / 50).coerceIn(0.0, 1.0).toFloat()
                 val seconds = (count / RATE).toInt()
                 energy = 0.0

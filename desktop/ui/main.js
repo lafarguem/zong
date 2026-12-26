@@ -22,7 +22,7 @@ const FROM = "translateX(60px)";  // where messages come in from, and leave to (
 /** A message comes in, even in the place of another, or leaves. */
 function message(box, on) {
   if (on) {
-    box.style.removeProperty("--out");
+    for (const set of ["--out", "--going", "--pace"]) box.style.removeProperty(set);
     if (!still.matches) box.animate([{ transform: FROM, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 280, easing: "cubic-bezier(.2, .9, .3, 1)" });
   }
   box.classList.toggle("shown", on);
@@ -30,20 +30,27 @@ function message(box, on) {
 
 const AWAY = 80;  // how far a message is swiped, in pixels, before it goes
 
-/** Lets a message be swiped away to the right, with two fingers on the trackpad or by dragging it: it follows, then goes on from there, and `away` says it's
- * gone. Let go of before that, it comes back. */
+/** Lets a message be swiped away to the right, with two fingers on the trackpad or by dragging it: it follows, then goes on from there as fast as it was
+ * going, and `away` says it's gone. Let go of before that, it comes back. */
 function swiped(box, away) {
-  let off = 0, from = null, dragged = false, over = false, later = 0;  // `over`: it's gone, and the trackpad hasn't stopped yet
-  const move = (to) => {
-    off = Math.max(0, to);
+  let off = 0, speed = 0, at = 0, from = null, dragged = false, over = false, later = 0;  // `over`: it's gone, and the trackpad hasn't stopped yet
+  const move = (to, now) => {
+    const next = Math.max(0, to), since = now - at;
+    speed = off && since < 100 ? speed * .5 + (next - off) / Math.max(since, 4) * .5 : 0;  // pixels a millisecond, evened out
+    [off, at] = [next, now];
     Object.assign(box.style, { transition: "none", transform: `translateX(${off}px)`, opacity: 1 - Math.min(.7, off / 300) });
   };
   const leave = () => {
     const goes = off > AWAY;
-    if (goes) box.style.setProperty("--out", `${off + 120}px`);
+    if (goes) {
+      const left = Math.max(120, box.offsetWidth + 24 - off);
+      box.style.setProperty("--out", `${off + left}px`);
+      box.style.setProperty("--going", `${Math.min(420, Math.max(140, 2 * left / Math.max(speed, .01)))}ms`);  // `--pace` starts twice as fast as it is on average
+      box.style.setProperty("--pace", "cubic-bezier(.33, .66, .66, 1)");
+    }
     box.offsetWidth;  // it sets off from where it is
     Object.assign(box.style, { transition: "", transform: "", opacity: "" });
-    off = 0;
+    off = speed = 0;
     if (goes) away();
     return goes;
   };
@@ -52,17 +59,17 @@ function swiped(box, away) {
     event.preventDefault();
     clearTimeout(later);
     if (!over) {
-      move(off + (event.webkitDirectionInvertedFromDevice === false ? event.deltaX : -event.deltaX));  // the way the fingers go
+      move(off + (event.webkitDirectionInvertedFromDevice === false ? event.deltaX : -event.deltaX), event.timeStamp);  // the way the fingers go
       over = off > AWAY && leave();
     }
     later = setTimeout(() => { if (off) leave(); over = false; }, 150);
   }, { passive: false });
   box.addEventListener("pointerdown", ({ button, clientX }) => { if (!button) from = clientX; dragged = false; });
-  box.addEventListener("pointermove", ({ pointerId, clientX }) => {
+  box.addEventListener("pointermove", ({ pointerId, clientX, timeStamp }) => {
     if (from === null || !dragged && Math.abs(clientX - from) < 5) return;
     if (!dragged) box.setPointerCapture(pointerId);
     dragged = true;
-    move(clientX - from);
+    move(clientX - from, timeStamp);
   });
   for (const end of ["pointerup", "pointercancel"]) box.addEventListener(end, () => { from = null; if (dragged) leave(); setTimeout(() => { dragged = false; }); });
   box.addEventListener("click", (event) => { if (dragged) event.stopImmediatePropagation(); }, true);  // it was dragged, not clicked

@@ -130,13 +130,13 @@ progress:not([value])::-webkit-progress-bar { background: none; }
 #tabs > span { flex: 1; align-self: stretch; }
 .view { flex: 1; min-height: 0; overflow-y: auto; padding: 34px var(--right) 48px var(--left); }
 #update { flex: none; padding: 8px 48px; background: var(--soft); overflow: hidden; transition: transform .22s ease-out, opacity .22s ease-out; }
-#update.away { transform: translateX(var(--out)); opacity: 0; }
+#update.away { transform: translateX(var(--out)); opacity: 0; transition-duration: var(--going); transition-timing-function: var(--pace); }
 #update button { margin-left: 12px; }
 /* Messages, at the bottom right. They come in from the side, and leave to it, or further once they're swiped there (message() and swiped() in main.js). */
 :is(#toast, #gone) { position: fixed; z-index: 5; bottom: 24px; right: 24px; margin: 0; padding: 12px 18px; border-radius: 8px; background: var(--fg); color: var(--bg); font-weight: 600;
-                     visibility: hidden; opacity: 0; transform: translateX(var(--out, 60px)); transition: transform .22s ease-in, opacity .22s ease-in, translate .22s, visibility 0s .22s; }
+                     visibility: hidden; opacity: 0; transform: translateX(var(--out, 60px)); transition: transform var(--going, .22s) var(--pace, ease-in), opacity var(--going, .22s) var(--pace, ease-in), translate .22s, visibility 0s var(--going, .22s); }
 :is(#toast, #gone).shown { visibility: visible; opacity: 1; transform: none; transition: transform .22s ease-out, opacity .22s ease-out, translate .22s; }
-:is(#toast, #gone, #update) { -webkit-user-select: none; user-select: none; }
+:is(#toast, #gone, #update) { -webkit-user-select: none; user-select: none; will-change: transform, opacity; }  /* moved as they are, not drawn again at each step */
 #toast { max-width: min(420px, calc(100vw - 72px)); cursor: pointer; }
 .row { display: flex; gap: 10px 22px; align-items: center; }
 .row > .grow { flex: 1; min-width: 0; }
