@@ -1,9 +1,6 @@
 package io.github.lafarguem.zong.ui
 
 import kotlin.math.hypot
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.geometry.Rect
 import android.app.Activity
@@ -74,7 +71,17 @@ import kotlinx.coroutines.launch
             if (opens) { onShrinking(); scope.launch { open.snapTo((open.value - moved / way.floatValue).coerceIn(0f, 1f)) } }
         }, Orientation.Vertical, onDragStopped = { speed ->
             if (opens) scope.launch { open.animateTo(if (open.value - speed / way.floatValue * 0.15f > 0.5f) 1f else 0f, quick(), -speed / way.floatValue) }
-        }).clickable(null, null, !isOpen, onClickLabel = "Show the recording", onClick = onOpen).drawBehind { val round = 16.dp.toPx() * (1 - open.value); drawRoundRect(hot, size = Size(size.width, size.height + round), cornerRadius = CornerRadius(round)) })
+        }).clickable(null, null, !isOpen, onClickLabel = "Show the recording", onClick = onOpen).drawBehind {
+            val share = grown()
+            if (share < 1f) {  // a circle is all that's drawn then, not a screen cut to one: that's slow
+                val from = dot().takeIf { it.width > 0 } ?: Rect(size.center, 0f)
+                val far = hypot(maxOf(from.center.x, size.width - from.center.x), maxOf(from.center.y, size.height - from.center.y))
+                if (share > 0f) drawCircle(hot, lerp(from.width / 2, far, (share / FULL).coerceAtMost(1f)), from.center)
+            } else {
+                val round = 16.dp.toPx() * (1 - open.value)
+                drawRoundRect(hot, size = Size(size.width, size.height + round), cornerRadius = CornerRadius(round))
+            }
+        })
         Text(clock(recording.seconds), Type.huge, ink, Modifier.graphicsLayer {
             val scale = lerp(SMALL, if (recording.seconds < 600) 1f else 0.78f, open.value)
             scaleX = scale
@@ -90,13 +97,7 @@ import kotlinx.coroutines.launch
         Box(Modifier.graphicsLayer { alpha = shown(open.value) * come(grown()) }.tap(isOpen, onShrink).semantics { contentDescription = "Shrink" }, Alignment.Center) {
             Icon(Icons.Chevron, ink, 24.dp)
         }
-    }, Modifier.fillMaxSize().drawWithContent {
-        val share = grown()
-        if (share >= 1f) return@drawWithContent drawContent()
-        val from = dot().takeIf { it.width > 0 } ?: Rect(size.center, 0f)
-        val far = hypot(maxOf(from.center.x, size.width - from.center.x), maxOf(from.center.y, size.height - from.center.y))
-        if (share > 0f) clipPath(Path().apply { addOval(Rect(from.center, lerp(from.width / 2, far, share))) }) { this@drawWithContent.drawContent() }
-    }) { parts, constraints ->
+    }, Modifier.fillMaxSize()) { parts, constraints ->
         val p = open.value
         val (w, h) = constraints.maxWidth to constraints.maxHeight
         fun px(value: Dp) = value.roundToPx()
@@ -128,7 +129,8 @@ import kotlinx.coroutines.launch
 
 private const val SMALL = 0.2f  // the time in the strip, next to the time on the whole screen
 private fun shown(open: Float) = ((open - 0.7f) / 0.3f).coerceIn(0f, 1f)
-private fun come(grown: Float) = ((grown - 0.35f) / 0.5f).coerceIn(0f, 1f)  // what's on the red, once there's enough of it
+private const val FULL = 0.75f  // how far it's grown once it's all red: then comes what's on it
+private fun come(grown: Float) = ((grown - FULL) / (1 - FULL)).coerceIn(0f, 1f)
 
 @Composable private fun Wave(loudness: Loudness, color: Color, modifier: Modifier) = Canvas(modifier) {
     val (wide, apart) = 3.dp.toPx() to 6.dp.toPx()

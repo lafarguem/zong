@@ -1,0 +1,3 @@
+# What Android compiles ahead of it being used: all of the app's own code. What it's made with (Compose) brings its own list.
+HSPLio/github/lafarguem/zong/**->**(**)**
+Lio/github/lafarguem/zong/**;

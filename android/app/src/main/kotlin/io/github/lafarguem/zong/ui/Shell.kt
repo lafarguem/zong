@@ -1,5 +1,7 @@
 package io.github.lafarguem.zong.ui
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameNanos
 import io.github.lafarguem.zong.sound.Recording
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Rect
@@ -115,6 +117,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
             places.take = null
             last = recording
             open.snapTo(1f)
+            repeat(3) { withFrameNanos {} }  // the screen is made and the microphone opened meanwhile: it would stutter
             grown.animateTo(1f, tween(450))
         } else {
             if (recording == null && open.value > 0.5f && places.tab == Tab.Record) grown.animateTo(0f, tween(350))
@@ -164,6 +167,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
 
     val played = app.background.played
     val aside = places.aside(played)
+    val covered by remember(full) { derivedStateOf { full && open.value >= 0.5f } }  // by the red screen
     val mini by animateDpAsState(if (aside) STRIP else 0.dp, quick(), label = "mini")
 
     Box(Modifier.fillMaxSize().background(colors.bg)) {
@@ -194,7 +198,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
             val (title, why) = if (it == Manifest.permission.CAMERA) "Zong can't use the camera" to "It needs it to scan the code on your Mac." else "Zong can't hear you" to "It needs the microphone to record you, to tune and to follow you as you sing."
             Notice(title, "$why You can allow it in Android's settings.", below, "Open settings", may::settings) { may.refused = null }
         }
-        if (!full || open.value < 0.5f) Undoing(app.undo, Modifier.align(Alignment.BottomCenter).padding(bottom = below + 12.dp + if (recording != null) STRIP else mini))
+        if (!covered) Undoing(app.undo, Modifier.align(Alignment.BottomCenter).padding(bottom = below + 12.dp + if (recording != null) STRIP else mini))
         Row(Modifier.align(Alignment.BottomCenter).offset { IntOffset(0, ((under + ICONS).toPx() * (open.value * grown.value * 5).coerceAtMost(1f)).toInt()) }
             .fillMaxWidth().height(under + ICONS).shadeAbove(colors.shade).background(colors.front).mark(places.tab, recording != null).padding(bottom = under), Arrangement.SpaceEvenly) {
             for (tab in Tab.entries) {
