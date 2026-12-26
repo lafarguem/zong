@@ -213,7 +213,7 @@ $("red-open").onclick = () => show(taking === "along" ? "sing" : "record");
 $("red-shrink").onclick = shrink;
 $("red").addEventListener("keydown", (event) => { if (event.key === "Escape" && $("red").classList.contains("open")) shrink(); });
 
-// How long it is, and how loud it has been, for bars that stay where they are, the latest on the right: their heights flow from one to the next. The phone does the
+// How long it is, and how loud it has been, for bars that come in on the right, as high as they'll stay, and glide to the left. The phone does the
 // same (Loudness, in Recorder.kt).
 const EACH_SECOND = 20, EACH_BAR = 2, LAG = 1.5, LOUDEST = 1000;  // levels: in a second, in a bar, behind the latest one, and kept
 const LOUD = { levels: [], until: 0, count: 0, shown: 0 };  // its latest levels, the second they go to, how many there have been, and how many of these are shown
@@ -223,7 +223,7 @@ function showLevel(seconds, db) {
   if (db === undefined) {  // it's another take
     Object.assign(LOUD, { levels: [], until: 0, count: 0, shown: 0 });
     loudAt = -9;
-    flowing ||= requestAnimationFrame(flow);
+    gliding ||= requestAnimationFrame(glide);
   } else {
     const due = Math.floor(seconds * EACH_SECOND);
     if (seconds > LOUD.until + 1) LOUD.count = due - 1;  // it went on unseen
@@ -234,37 +234,35 @@ function showLevel(seconds, db) {
   $("red").classList.toggle("loud", seconds - loudAt < 2);
 }
 
-let flowing = 0, flowed = 0;
+let gliding = 0, glided = 0;
 /** At every frame, for as long as there's a take: on evenly, a little behind what's heard, a bit faster or slower as that gets ahead or late. */
-function flow(now) {
-  const { count, shown } = LOUD, behind = count - shown, moment = (now - flowed) / 1000;
-  flowed = now;
+function glide(now) {
+  const { count, shown } = LOUD, behind = count - shown, moment = (now - glided) / 1000;
+  glided = now;
   LOUD.shown = behind > 6 || behind < 0 ? Math.max(0, count - LAG) : Math.max(shown, Math.min(count, shown + moment * (EACH_SECOND + 3 * (behind - LAG))));
   drawWave($("red-wave"));
-  flowing = taking ? requestAnimationFrame(flow) : 0;
+  gliding = taking ? requestAnimationFrame(glide) : 0;
 }
 
-/** How high the bar that's `back` from the last is, from 0 to 1: what's around its moment, the closest counting the most, so that a sound goes from bar to bar
- * without a jump. */
-function barHeight(back) {
-  const { levels, count, shown } = LOUD, at = shown - 1 - back * EACH_BAR, first = count - levels.length;
-  let sum = 0;
-  for (let one = Math.ceil(at - EACH_BAR); one <= at + EACH_BAR; one++) if (one >= 0) sum += (levels[Math.min(one, count - 1) - first] || 0) * (1 - Math.abs(one - at) / EACH_BAR);
-  return Math.min(1, sum / EACH_BAR) ** 1.5;  // so that what's loud stands out
+/** How high a bar is, from 0 to 1, counted from the take's first: as loud as it got in its moment. */
+function barHeight(bar) {
+  const first = bar * EACH_BAR - LOUD.count + LOUD.levels.length;  // where its levels are
+  return Math.max(0, ...LOUD.levels.slice(Math.max(0, first), Math.max(0, first + EACH_BAR))) ** 1.5;  // so that what's loud stands out
 }
 
 function drawWave(canvas) {
-  const wide = canvas.clientWidth, high = canvas.clientHeight, pen = canvas.getContext("2d"), bars = Math.floor((wide + 3) / 6);
+  const wide = canvas.clientWidth, high = canvas.clientHeight, pen = canvas.getContext("2d");
   const [width, height] = [wide, high].map((size) => Math.round(size * devicePixelRatio));
   if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
   pen.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   pen.clearRect(0, 0, wide, high);
   pen.fillStyle = getComputedStyle(canvas).color;
-  for (let back = 0; back < bars; back++) {
-    const tall = 3 + (high - 3) * barHeight(back);
-    pen.globalAlpha = .2 + .8 * Math.max(0, Math.min(1, LOUD.shown / EACH_BAR - back));  // what was before the take is faint
+  const gone = still.matches ? Math.floor(LOUD.shown / EACH_BAR) + .5 : LOUD.shown / EACH_BAR;  // bars that have come in, and how much of the next one's time
+  for (let bar = Math.floor(gone - wide / 6) - 1; bar < Math.floor(gone); bar++) {
+    const x = wide - (gone - 1 - bar) * 6, tall = 3 + (high - 3) * barHeight(bar);
+    pen.globalAlpha = Math.max(0, Math.min(1, (wide - x) / 3, (x + 3) / 3)) * (bar < 0 ? .2 : 1);  // it comes and goes gently; what was before the take is faint
     pen.beginPath();
-    pen.roundRect((bars - 1 - back) * 6, (high - tall) / 2, 3, tall, 1.5);
+    pen.roundRect(x, (high - tall) / 2, 3, tall, 1.5);
     pen.fill();
   }
 }

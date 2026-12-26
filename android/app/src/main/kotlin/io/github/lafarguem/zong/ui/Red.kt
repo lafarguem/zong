@@ -1,5 +1,6 @@
 package io.github.lafarguem.zong.ui
 
+import kotlin.math.floor
 import kotlin.math.hypot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
@@ -137,21 +138,24 @@ private const val FULL = 0.75f  // how far it's grown once it's all red: then co
 private val EVENLY = CubicBezierEasing(0.3f, 0f, 0.7f, 1f)  // it sets off and ends gently, and never leaps in between
 private fun come(grown: Float) = ((grown - FULL) / (1 - FULL)).coerceIn(0f, 1f)
 
-/** How loud it's been, the latest on the right. The bars stay where they are; how high they are flows through them, at every frame. */
+/** How loud it's been, the latest on the right. The bars glide to the left, at every frame: a step for each new one would be seen. */
 @Composable private fun Wave(loudness: Loudness, color: Color, modifier: Modifier) {
     var shown by remember(loudness) { mutableFloatStateOf(loudness.count.toFloat()) }
     LaunchedEffect(loudness) {
         var last = withFrameNanos { it }
         while (true) withFrameNanos { now ->
-            shown = loudness.flow(shown, (now - last) / 1e9f)
+            shown = loudness.glide(shown, (now - last) / 1e9f)
             last = now
         }
     }
     Canvas(modifier) {
         val (wide, apart) = 3.dp.toPx() to 6.dp.toPx()
-        for (back in 0 until ((size.width + apart - wide) / apart).toInt()) {
-            val high = wide + (size.height - wide) * loudness.height(back, shown)
-            drawRoundRect(color, Offset(size.width - wide - back * apart, (size.height - high) / 2), Size(wide, high), CornerRadius(wide), alpha = lerp(0.2f, 1f, loudness.begun(back, shown)))
+        val gone = shown / Loudness.EACH_BAR  // bars that have come in, and how much of the next one's time
+        for (bar in floor(gone - size.width / apart).toInt() - 1 until floor(gone).toInt()) {
+            val x = size.width - (gone - 1 - bar) * apart
+            val high = wide + (size.height - wide) * loudness.height(bar)
+            val edge = minOf((size.width - x) / wide, (x + wide) / wide).coerceIn(0f, 1f)  // it comes and goes gently
+            drawRoundRect(color, Offset(x, (size.height - high) / 2), Size(wide, high), CornerRadius(wide), alpha = if (bar < 0) 0.2f * edge else edge)  // faint: before the take
         }
     }
 }
