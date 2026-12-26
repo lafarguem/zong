@@ -159,7 +159,6 @@ let taking = null;  // the take being recorded, if there's one: "alone", from th
 function began(kind) {
   taking = kind;
   silence();  // it would be heard on the take
-  levels.length = 0;
   showLevel(0);
   $("note").hidden = true;
   if (kind === "alone") show("record"); else showTaking();
@@ -214,32 +213,58 @@ $("red-open").onclick = () => show(taking === "along" ? "sing" : "record");
 $("red-shrink").onclick = shrink;
 $("red").addEventListener("keydown", (event) => { if (event.key === "Escape" && $("red").classList.contains("open")) shrink(); });
 
-// How long it is, and how loud it has been, the latest on the right.
-const levels = [], LOUDEST = 400;
+// How long it is, and how loud it has been, for bars that stay where they are, the latest on the right: their heights flow from one to the next. The phone does the
+// same (Loudness, in Recorder.kt).
+const EACH_SECOND = 20, EACH_BAR = 2, LAG = 1.5, LOUDEST = 1000;  // levels: in a second, in a bar, behind the latest one, and kept
+const LOUD = { levels: [], until: 0, count: 0, shown: 0 };  // its latest levels, the second they go to, how many there have been, and how many of these are shown
 let loudAt = -9;  // when it last clipped, in seconds
 function showLevel(seconds, db) {
   $("red-clock").textContent = clock(seconds);
-  if (seconds < loudAt) loudAt = -9;  // it's another take
-  if (db !== undefined) {
-    levels.push(Math.max(0, Math.min(1, (db + 55) / 50)));
-    if (levels.length > LOUDEST) levels.shift();
+  if (db === undefined) {  // it's another take
+    Object.assign(LOUD, { levels: [], until: 0, count: 0, shown: 0 });
+    loudAt = -9;
+    flowing ||= requestAnimationFrame(flow);
+  } else {
+    const due = Math.floor(seconds * EACH_SECOND);
+    if (seconds > LOUD.until + 1) LOUD.count = due - 1;  // it went on unseen
+    for (LOUD.until = seconds; LOUD.count < due; LOUD.count++) LOUD.levels.push(Math.max(0, Math.min(1, (db + 55) / 50)));  // they don't come quite as often as that
+    LOUD.levels.splice(0, LOUD.levels.length - LOUDEST);
     if (db > -1 && taking === "alone") loudAt = seconds;
   }
   $("red").classList.toggle("loud", seconds - loudAt < 2);
-  drawWave($("red-wave"));
 }
-new ResizeObserver(() => drawWave($("red-wave"))).observe($("red-wave"));  // as it grows
+
+let flowing = 0, flowed = 0;
+/** At every frame, for as long as there's a take: on evenly, a little behind what's heard, a bit faster or slower as that gets ahead or late. */
+function flow(now) {
+  const { count, shown } = LOUD, behind = count - shown, moment = (now - flowed) / 1000;
+  flowed = now;
+  LOUD.shown = behind > 6 || behind < 0 ? Math.max(0, count - LAG) : Math.max(shown, Math.min(count, shown + moment * (EACH_SECOND + 3 * (behind - LAG))));
+  drawWave($("red-wave"));
+  flowing = taking ? requestAnimationFrame(flow) : 0;
+}
+
+/** How high the bar that's `back` from the last is, from 0 to 1: what's around its moment, the closest counting the most, so that a sound goes from bar to bar
+ * without a jump. */
+function barHeight(back) {
+  const { levels, count, shown } = LOUD, at = shown - 1 - back * EACH_BAR, first = count - levels.length;
+  let sum = 0;
+  for (let one = Math.ceil(at - EACH_BAR); one <= at + EACH_BAR; one++) if (one >= 0) sum += (levels[Math.min(one, count - 1) - first] || 0) * (1 - Math.abs(one - at) / EACH_BAR);
+  return Math.min(1, sum / EACH_BAR) ** 1.5;  // so that what's loud stands out
+}
+
 function drawWave(canvas) {
-  const wide = canvas.clientWidth, high = canvas.clientHeight, pen = canvas.getContext("2d"), room = Math.floor(wide / 6);
-  const first = Math.max(0, levels.length - room), { color, borderColor } = getComputedStyle(canvas);
-  canvas.width = Math.round(wide * devicePixelRatio);
-  canvas.height = Math.round(high * devicePixelRatio);
-  pen.scale(devicePixelRatio, devicePixelRatio);
-  for (let i = 0; i < room; i++) {
-    const level = levels[first + i], tall = level === undefined ? 3 : Math.max(3, level ** 1.5 * high);
-    pen.fillStyle = level === undefined ? borderColor : color;
+  const wide = canvas.clientWidth, high = canvas.clientHeight, pen = canvas.getContext("2d"), bars = Math.floor((wide + 3) / 6);
+  const [width, height] = [wide, high].map((size) => Math.round(size * devicePixelRatio));
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+  pen.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  pen.clearRect(0, 0, wide, high);
+  pen.fillStyle = getComputedStyle(canvas).color;
+  for (let back = 0; back < bars; back++) {
+    const tall = 3 + (high - 3) * barHeight(back);
+    pen.globalAlpha = .2 + .8 * Math.max(0, Math.min(1, LOUD.shown / EACH_BAR - back));  // what was before the take is faint
     pen.beginPath();
-    pen.roundRect(i * 6, (high - tall) / 2, 3, tall, 1.5);
+    pen.roundRect((bars - 1 - back) * 6, (high - tall) / 2, 3, tall, 1.5);
     pen.fill();
   }
 }

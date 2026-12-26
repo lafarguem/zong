@@ -12,34 +12,49 @@ import io.github.lafarguem.zong.library.Take
 import io.github.lafarguem.zong.library.Takes
 import uniffi.zong_core.Wav
 import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.log10
+import kotlin.math.pow
 import android.util.Log
 import uniffi.zong_core.Failed
 import uniffi.zong_core.Outcome
 import java.io.IOException
 
-/** How loud a take has been, the latest last: what's drawn of it as it's recorded. */
+/** How loud a take has been, for the bars drawn as it's recorded: they stay where they are, the latest on the right, and their heights flow from one to the next.
+ * The Mac does the same (bar.js). */
 class Loudness {
-    private val levels = FloatArray(256)
-    var count by mutableIntStateOf(0); private set  // read by what draws it, to be drawn again as it grows
-
-    operator fun get(back: Int): Float = if (back < minOf(count, levels.size)) levels[(count - 1 - back) % levels.size] else 0f
-
-    /** The one numbered `at`, from the first; none before it, nor after the last. */
-    fun level(at: Int): Float = if (at in 0 until count) this[count - 1 - at] else 0f
+    private val levels = FloatArray(1024)
+    var count by mutableIntStateOf(0); private set
 
     fun add(level: Float) { levels[count % levels.size] = level; count++ }
 
     /** How many are shown, a moment (in seconds) after `shown` were. They come one by one, and not quite on time: this goes on evenly, a little behind them, a bit
      * faster or slower as they get ahead or late. */
-    fun glide(shown: Float, moment: Float): Float {
+    fun flow(shown: Float, moment: Float): Float {
         val behind = count - shown
         if (behind > 6 || behind < 0) return (count - BEHIND).coerceAtLeast(0f)  // the screen was off
         return (shown + moment * (EACH_SECOND + 3 * (behind - BEHIND))).coerceIn(shown, count.toFloat())
     }
 
+    /** How high the bar that's `back` from the last is, from 0 to 1, once `shown` are: what's around its moment, the closest counting the most, so that a sound goes
+     * from bar to bar without a jump. */
+    fun height(back: Int, shown: Float): Float {
+        val at = shown - 1 - back * EACH_BAR
+        var sum = 0f
+        for (one in ceil(at - EACH_BAR).toInt()..floor(at + EACH_BAR).toInt()) sum += level(one) * (1 - abs(one - at) / EACH_BAR)
+        return (sum / EACH_BAR).coerceIn(0f, 1f).pow(1.5f)  // so that what's loud stands out
+    }
+
+    /** …and how much of it there is, from 0 to 1: none before the take. */
+    fun begun(back: Int, shown: Float) = (shown / EACH_BAR - back).coerceIn(0f, 1f)
+
+    private fun level(at: Int): Float = if (at < 0 || count == 0 || at < count - levels.size) 0f else levels[minOf(at, count - 1) % levels.size]
+
     companion object {
         const val EACH_SECOND = 20
+        private const val EACH_BAR = 2  // so that they can be followed
         private const val BEHIND = 1.5f
     }
 }

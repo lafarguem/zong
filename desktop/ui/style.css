@@ -201,7 +201,7 @@ body:has(#gone.shown) #toast { translate: 0 -60px; }
 #red-clock { left: var(--left); top: calc(19px + var(--open) * (15px + var(--room) * .84 - var(--deep) - var(--tall))); font: 800 calc(34px + var(--open) * (var(--tall) - 34px))/1 var(--heavy);
              letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 #red-wave { --wide: calc(100vw - var(--left) - var(--right)); left: calc(var(--left) + (1 - var(--open)) * 106px); width: calc(var(--wide) - (1 - var(--open)) * 240px);
-            top: calc(18px + var(--open) * (16px + var(--room) * .9 - var(--deep))); height: calc(36px + var(--open) * (var(--deep) - 36px)); border-color: #d43a24; }
+            top: calc(18px + var(--open) * (16px + var(--room) * .9 - var(--deep))); height: calc(36px + var(--open) * (var(--deep) - 36px)); }
 #red #red-stop { --wide: min(512px, 100vw - var(--left) - var(--right)); width: calc(110px + var(--open) * (var(--wide) - 110px)); height: calc(46px + var(--open) * 102px); padding: 0;
                  top: calc(13px + var(--open) * (21px + var(--room))); right: calc(var(--right) + var(--open) * (100vw - var(--left) - var(--right) - var(--wide))); text-align: center;
                  border-radius: calc(8px + var(--open) * 6px); background: var(--ink); color: #ffe9e4; font: 800 calc(20px + var(--open) * 38px)/1 var(--heavy); letter-spacing: -.035em; }
