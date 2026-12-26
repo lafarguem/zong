@@ -922,6 +922,19 @@ def test_a_filed_take_deleted_can_be_brought_back(harbor, zong, trashed, monkeyp
     assert path.read_bytes() == before and not (zong.library.root / ".deleted").exists()
 
 
+def test_whats_deleted_is_for_good_once_its_message_is_swiped_away(harbor, zong, trashed, monkeypatch):
+    monkeypatch.setattr(desktop, "UNDO_FOR", 60)
+    path = zong.library.songs()["Harbor Lights"][0]
+    harbor.do({"do": "delete-take", "title": "Harbor Lights", "file": path.name})
+    harbor.window.wait(lambda: (harbor.window.last("gone") or {"text": None})["text"])
+    harbor.do({"do": "settle"})
+    harbor.window.wait(lambda: harbor.window.last("gone")["text"] is None and (trashed / path.name).exists())
+    harbor.do({"do": "undo"})  # too late: there's nothing to bring back
+    harbor.do({"do": "songs"})
+    harbor.window.wait(lambda: harbor.window.last("songs"))
+    assert not path.exists()
+
+
 def test_a_take_not_filed_deleted_can_be_brought_back(app, zong, trashed, tmp_path, monkeypatch):
     monkeypatch.setattr(desktop, "UNDO_FOR", 60)
     app.mic = recording(tmp_path, "short.wav", seconds=5)

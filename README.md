@@ -547,7 +547,7 @@ controls for what's playing. Swiping Zong away stops it.
 The Mac and the phone do the same with a take you stop. With less than 20 s of playing in it, the silence around it left out, it may be a false start: they ask
 whether to keep it before anything is done with it. A silent one isn't kept, and they say so; one under 1.5 s is a slip of the finger, and is dropped.
 
-What you delete is gone at once, and Undo brings it back for a few seconds (⌘Z too, on the Mac). After that a take is in the Mac's Trash; one that was only
+What you delete is gone at once, and Undo brings it back for a few seconds (⌘Z too, on the Mac), or until you swipe that message away. After that a take is in the Mac's Trash; one that was only
 on the phone is gone for good. Removing a song or unpairing the phone can't be undone, so it's asked first.
 
 On both the Mac and the phone, a take you play stays in a bar at the bottom while you look at something else in Zong, playing or paused: click it to

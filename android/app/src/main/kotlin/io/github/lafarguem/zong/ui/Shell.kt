@@ -3,6 +3,7 @@ package io.github.lafarguem.zong.ui
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.withFrameNanos
 import io.github.lafarguem.zong.sound.Recording
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.animation.core.animateDpAsState
@@ -118,9 +119,9 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
             last = recording
             open.snapTo(1f)
             repeat(3) { withFrameNanos {} }  // the screen is made and the microphone opened meanwhile: it would stutter
-            grown.animateTo(1f, tween(450))
+            unhurried { grown.animateTo(1f, tween(450, easing = LinearEasing)) }
         } else {
-            if (recording == null && open.value > 0.5f && places.tab == Tab.Record) grown.animateTo(0f, tween(350))
+            if (recording == null && open.value > 0.5f && places.tab == Tab.Record) unhurried { grown.animateTo(0f, tween(350, easing = LinearEasing)) }
             last = null
             grown.snapTo(0f)
             open.snapTo(0f)

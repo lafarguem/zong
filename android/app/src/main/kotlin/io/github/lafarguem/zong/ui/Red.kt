@@ -7,6 +7,7 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -76,7 +77,7 @@ import kotlinx.coroutines.launch
             if (share < 1f) {  // a circle is all that's drawn then, not a screen cut to one: that's slow
                 val from = dot().takeIf { it.width > 0 } ?: Rect(size.center, 0f)
                 val far = hypot(maxOf(from.center.x, size.width - from.center.x), maxOf(from.center.y, size.height - from.center.y))
-                if (share > 0f) drawCircle(hot, lerp(from.width / 2, far, (share / FULL).coerceAtMost(1f)), from.center)
+                if (share > 0f) drawCircle(hot, lerp(from.width / 2, far, EVENLY.transform((share / FULL).coerceAtMost(1f))), from.center)
             } else {
                 val round = 16.dp.toPx() * (1 - open.value)
                 drawRoundRect(hot, size = Size(size.width, size.height + round), cornerRadius = CornerRadius(round))
@@ -130,6 +131,7 @@ import kotlinx.coroutines.launch
 private const val SMALL = 0.2f  // the time in the strip, next to the time on the whole screen
 private fun shown(open: Float) = ((open - 0.7f) / 0.3f).coerceIn(0f, 1f)
 private const val FULL = 0.75f  // how far it's grown once it's all red: then comes what's on it
+private val EVENLY = CubicBezierEasing(0.3f, 0f, 0.7f, 1f)  // it sets off and ends gently, and never leaps in between
 private fun come(grown: Float) = ((grown - FULL) / (1 - FULL)).coerceIn(0f, 1f)
 
 @Composable private fun Wave(loudness: Loudness, color: Color, modifier: Modifier) = Canvas(modifier) {

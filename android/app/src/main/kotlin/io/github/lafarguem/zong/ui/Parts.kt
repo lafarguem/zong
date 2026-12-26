@@ -4,12 +4,24 @@ import androidx.compose.foundation.clickable
 import io.github.lafarguem.zong.library.Undo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.ColumnScope
 import kotlin.math.abs
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.dismiss
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.sign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.layout.positionInParent
@@ -89,13 +101,16 @@ val CLEAR = 64.dp  // the top of the screen, where a finger may not be felt: wha
 @Composable fun Back(modifier: Modifier = Modifier, onClick: () -> Unit) =
     Box(modifier.width(30.dp).wrapContentWidth(Alignment.Start, unbounded = true).offset(x = (-14).dp).size(44.dp).tap(onClick = onClick).semantics { contentDescription = "Back" }, Alignment.Center) { Icon(Icons.Back, colors.fg, 22.dp) }
 
-/** Something to know, and what can be done about it, in a drawer. */
-@Composable fun Notice(title: String, text: String, below: Dp, action: String? = null, act: () -> Unit = {}, asks: Boolean = false, onClosed: () -> Unit) = Drawer(below, true, onClosed, {}) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = EDGE).padding(bottom = 28.dp), Arrangement.spacedBy(16.dp)) {
-        Text(title, Type.title)
-        Text(text, Type.body, colors.dim)
-        if (action != null) Slab(action, Modifier.fillMaxWidth(), if (asks) colors.far else colors.fg) { act(); onClosed() }
-        if (asks) Slab("Cancel", Modifier.fillMaxWidth(), colors.front, onClick = onClosed)
+/** Something to know, and what can be done about it, in a drawer. Whatever it's closed with, it goes back down. */
+@Composable fun Notice(title: String, text: String, below: Dp, action: String? = null, act: () -> Unit = {}, asks: Boolean = false, onClosed: () -> Unit) {
+    var open by remember { mutableStateOf(true) }
+    Drawer(below, open, onClosed, {}) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = EDGE).padding(bottom = 28.dp), Arrangement.spacedBy(16.dp)) {
+            Text(title, Type.title)
+            Text(text, Type.body, colors.dim)
+            if (action != null) Slab(action, Modifier.fillMaxWidth(), if (asks) colors.far else colors.fg) { if (open) { open = false; act() } }
+            if (asks) Slab("Cancel", Modifier.fillMaxWidth(), colors.front) { open = false }
+        }
     }
 }
 
@@ -141,16 +156,49 @@ fun Modifier.adjustable(name: String, at: Float, to: (Float) -> Unit) = semantic
 /** The same, for a take or an original, at the top of its drawer. */
 @Composable fun Delete(delete: () -> Unit) = IconButton(Icons.Bin, "Delete", Modifier.size(46.dp, 56.dp), colors.far, onClick = delete)
 
-/** Says what was just deleted, for as long as it can be brought back. */
+/** Says what was just deleted, for as long as it can be brought back. Another comes in as the one before leaves. */
 @Composable fun Undoing(undo: Undo, modifier: Modifier) {
-    var said by remember { mutableStateOf("") }  // it leaves with its words
-    undo.gone?.let { said = it.said }
-    AnimatedVisibility(undo.gone != null, modifier, fadeIn(tween(120)) + slideInVertically(tween(220)) { it / 2 }, fadeOut(tween(160))) {
+    val said = remember { mutableStateListOf<Undo.Gone>() }  // the ones leaving, and the one that's there
+    LaunchedEffect(undo.gone) { undo.gone?.let(said::add) }
+    Box(modifier) {
+        for (one in said) key(one) { Message(one.said, "Undo", undo.gone === one, undo::undo, onAway = { if (undo.gone === one) undo.settle() }, onLeft = { said -= one }) }
+    }
+}
+
+/** Something said over the page for a while, and what can be done about it. It comes up from the bottom while it's `there`, then goes back, and it's swiped away to
+ * either side. A tap beside `action` does nothing: it was probably meant for it. */
+@Composable private fun Message(text: String, action: String, there: Boolean, act: () -> Unit, onAway: () -> Unit, onLeft: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val up = remember { Animatable(0f) }  // from 0, under the screen, to 1
+    val aside = remember { Animatable(0f) }  // how far it's swiped: 1 is as wide as it is
+    var wide by remember { mutableIntStateOf(1) }
+    LaunchedEffect(there) {
+        unhurried { up.animateTo(if (there) 1f else 0f, tween(if (there) 280 else 220)) }
+        if (!there) onLeft()
+    }
+    Box(Modifier.fillMaxWidth().onSizeChanged { wide = it.width.coerceAtLeast(1) }.draggable(rememberDraggableState { moved -> scope.launch { aside.snapTo(aside.value + moved / wide) } },
+        Orientation.Horizontal, there, onDragStopped = { speed ->
+            val thrown = aside.value + speed / wide * 0.15f
+            scope.launch {
+                if (abs(thrown) < 0.35f) aside.animateTo(0f, quick(), speed / wide) else { aside.animateTo(sign(thrown), quick(), speed / wide); onAway() }
+            }
+        }).graphicsLayer {
+            translationX = aside.value * size.width
+            translationY = (1 - up.value) * size.height
+            alpha = up.value * (1 - abs(aside.value)).coerceIn(0f, 1f)
+        }.semantics { dismiss { onAway(); true } }) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(colors.fg).clickable(null, null) {}.padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(said, Type.strong, colors.bg, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, lines = 1)
-            Box(Modifier.heightIn(min = 52.dp).tap(onClick = undo::undo).padding(horizontal = 12.dp), Alignment.Center) { Text("Undo", Type.strong, colors.echo2) }
+            Text(text, Type.strong, colors.bg, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, lines = 1)
+            Box(Modifier.heightIn(min = 52.dp).tap(there, onClick = act).padding(horizontal = 12.dp), Alignment.Center) { Text(action, Type.strong, colors.echo2) }
         }
     }
+}
+
+/** What crosses the screen, or comes to say something, takes its time even where Android's animations are set to go faster: in half of it there are so few frames
+ * that it jumps from one to the next, or isn't seen coming. Where they're off, it's off too. */
+suspend fun unhurried(animate: suspend () -> Unit) {
+    val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
+    if (scale == 0f || scale >= 1f) animate() else withContext(object : MotionDurationScale { override val scaleFactor = 1f }) { animate() }
 }
 
 /** A drawing to tap: `name` says what it does to who can't see it. */

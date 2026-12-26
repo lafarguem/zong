@@ -17,11 +17,62 @@ const send = (what, more = {}) => invoke("send", { asked: { do: what, ...more } 
 
 function say(text) { $("status").textContent = String(text); }
 
-/** Says, at the bottom right, that something was done, or what went on. It leaves when it's clicked, or once there was time to read it. */
+const FROM = "translateX(60px)";  // where messages come in from, and leave to (style.css)
+
+/** A message comes in, even in the place of another, or leaves. */
+function message(box, on) {
+  if (on) {
+    box.style.removeProperty("--out");
+    if (!still.matches) box.animate([{ transform: FROM, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 280, easing: "cubic-bezier(.2, .9, .3, 1)" });
+  }
+  box.classList.toggle("shown", on);
+}
+
+const AWAY = 80;  // how far a message is swiped, in pixels, before it goes
+
+/** Lets a message be swiped away to the right, with two fingers on the trackpad or by dragging it: it follows, then goes on from there, and `away` says it's
+ * gone. Let go of before that, it comes back. */
+function swiped(box, away) {
+  let off = 0, from = null, dragged = false, over = false, later = 0;  // `over`: it's gone, and the trackpad hasn't stopped yet
+  const move = (to) => {
+    off = Math.max(0, to);
+    Object.assign(box.style, { transition: "none", transform: `translateX(${off}px)`, opacity: 1 - Math.min(.7, off / 300) });
+  };
+  const leave = () => {
+    const goes = off > AWAY;
+    if (goes) box.style.setProperty("--out", `${off + 120}px`);
+    box.offsetWidth;  // it sets off from where it is
+    Object.assign(box.style, { transition: "", transform: "", opacity: "" });
+    off = 0;
+    if (goes) away();
+    return goes;
+  };
+  box.addEventListener("wheel", (event) => {
+    if (!over && !off && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    clearTimeout(later);
+    if (!over) {
+      move(off + (event.webkitDirectionInvertedFromDevice === false ? event.deltaX : -event.deltaX));  // the way the fingers go
+      over = off > AWAY && leave();
+    }
+    later = setTimeout(() => { if (off) leave(); over = false; }, 150);
+  }, { passive: false });
+  box.addEventListener("pointerdown", ({ button, clientX }) => { if (!button) from = clientX; dragged = false; });
+  box.addEventListener("pointermove", ({ pointerId, clientX }) => {
+    if (from === null || !dragged && Math.abs(clientX - from) < 5) return;
+    if (!dragged) box.setPointerCapture(pointerId);
+    dragged = true;
+    move(clientX - from);
+  });
+  for (const end of ["pointerup", "pointercancel"]) box.addEventListener(end, () => { from = null; if (dragged) leave(); setTimeout(() => { dragged = false; }); });
+  box.addEventListener("click", (event) => { if (dragged) event.stopImmediatePropagation(); }, true);  // it was dragged, not clicked
+}
+
+/** Says, at the bottom right, that something was done, or what went on. It leaves when it's clicked or swiped away, or once there was time to read it. */
 let toasting = 0;
 function toast(text, wrong = false) {
   clearTimeout(toasting);
-  $("toast").classList.toggle("shown", Boolean(text));
+  message($("toast"), Boolean(text));
   if (!text) return;  // it leaves with its words
   $("toast").textContent = text;
   $("toast").classList.toggle("wrong", wrong);
@@ -29,6 +80,7 @@ function toast(text, wrong = false) {
 }
 /** The same for what couldn't be done. */
 const refuse = (why) => toast(why, true);
+swiped($("toast"), () => toast());
 $("toast").onclick = () => toast();
 
 /** Asks for files of these kinds (extensions), or for a folder: their paths, none if it's cancelled. */
@@ -120,19 +172,26 @@ function confirming(question, why, text, act) {
   const box = openDialog(question, make("p", why), row);
 }
 
-/** Says what was just deleted, for as long as Undo, or ⌘Z, brings it back. */
+/** Says what was just deleted, for as long as Undo, or ⌘Z, brings it back. Swiped away, it's deleted for good; clicked beside Undo, nothing happens. */
 function gone(text) {
   if (text) $("gone").firstElementChild.textContent = text;  // else it leaves with its words
-  $("gone").classList.toggle("shown", Boolean(text));
+  if (text || !$("gone").inert) message($("gone"), Boolean(text));
   $("gone").inert = !text;
 }
 const undo = () => { gone(null); send("undo"); };
 $("gone").lastElementChild.onclick = undo;
+swiped($("gone"), () => { gone(null); send("settle"); });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "z" || !event.metaKey || event.shiftKey || $("gone").inert || event.target.closest("input, textarea")) return;
   event.preventDefault();
   undo();
 });
+
+/** The line at the top that says there's a new version makes room for itself, and gives it back once it's swiped away. */
+function fold(line, direction = "normal") {
+  return line.animate([{ height: `${line.offsetHeight}px` }, { height: "0", paddingBlock: "0", opacity: 0 }], { duration: still.matches ? 0 : 260, easing: "ease-in-out", direction }).finished;
+}
+swiped($("update"), () => { $("update").classList.add("away"); fold($("update")).then(() => { $("update").hidden = true; }); });
 
 /** The position in what's played, to see and to change: `show` where it is and how long that is, and it says where it's `moved` to. */
 function position(name, moved) {
@@ -212,7 +271,7 @@ function openDialog(name, ...parts) {
 }
 
 function closeButton(pressed) {
-  const close = button("×", pressed);
+  const close = button("", pressed);
   close.className = "dismiss";
   close.setAttribute("aria-label", "Close");
   return close;
@@ -540,7 +599,9 @@ const heard = {
   update({ version }) {
     $("update").firstElementChild.textContent = `Zong ${version} is out.`;
     $("update").lastElementChild.onclick = () => invoke("open_release").catch((why) => refuse(String(why)));
+    if (!$("update").hidden) return;
     $("update").hidden = false;
+    fold($("update"), "reverse");
   },
   waiting({ count }) {
     $("waiting").hidden = !count;

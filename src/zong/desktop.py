@@ -16,6 +16,7 @@ It's told {"do": …}:
   keep-original / drop-original  (title)   whether to use it, after "original" with `unlike`
   remove-original  (title)
   undo                             the last thing deleted, while "gone" says so
+  settle                           …or be done with it at once, instead of in a while
   tab  (title, file, track)   sing along to that tab, or to another track of the one it has, or without either, to
                            the one Songsterr has
   wait-tab / stop-waiting  (title)   for the tab the To Zong bookmark sends from songsterr.com (songsterr.py)
@@ -125,7 +126,7 @@ def _suggested_microphone() -> str | None:
 _JOBS = {"songs": "window", "song": "window", "serve": "serve", "prepare": "window", "compare": "ahead", "settings": "window", "save": "window",
          "microphones": "sound", "microphone": "sound",
          "phone": "window",
-         "add-song": "window", "remove-song": "window", "delete-take": "window", "discard": "window", "remove-original": "window", "remove-tab": "window", "undo": "window", "drop-original": "window",
+         "add-song": "window", "remove-song": "window", "delete-take": "window", "discard": "window", "remove-original": "window", "remove-tab": "window", "undo": "window", "settle": "window", "drop-original": "window",
          "search": "online", "original": "online", "add": "files", "keep-original": "models", "tab": "models", "wait-tab": "window", "stop-waiting": "window"}
 UNDO_FOR = 7.0  # seconds what's deleted can be brought back
 RELEASE = "https://api.github.com/repos/lafarguem/zong/releases/latest"
