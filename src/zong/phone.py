@@ -700,12 +700,15 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _replay(self, path: str, asked: dict) -> None:
         """Replaying a take from the phone: the songs and takes it can pick (/replay), what its page draws of the
-        take numbered `take` (from 1, the oldest) of the song `title` (/replay/take), and that take, as an mp3
-        (/replay/audio)."""
+        take numbered `take` (from 1, the oldest) of the song `title`, or the one in `file` (/replay/take), and that take, as
+        an mp3 (/replay/audio)."""
         replay = self.server.replay
         if path == "/replay":
             return self._json(200, available=replay is not None, songs=replay.songs() if replay else [])
         number = asked.get("take", [""])[0]
+        if replay is not None and "file" in asked:  # its number changes once an older one is deleted
+            files = [take.name for take in self.server.songs.songs().get(asked.get("title", [""])[0], [])]
+            number = str(files.index(asked["file"][0]) + 1) if asked["file"][0] in files else ""
         if replay is None or path not in ("/replay/take", "/replay/audio") or not (
                 number.isascii() and number.isdigit() and len(number) < 7):
             return self._json(404, error="not found")

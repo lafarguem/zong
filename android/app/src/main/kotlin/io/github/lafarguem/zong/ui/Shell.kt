@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.lafarguem.zong.Zong
+import io.github.lafarguem.zong.library.Filed
 import io.github.lafarguem.zong.library.Kind
 import kotlinx.coroutines.launch
 import android.Manifest
@@ -65,6 +66,7 @@ enum class Within { Code, Licenses }
     var song by mutableStateOf<String?>(null)  // the one open in the Library
     var kind by mutableStateOf(Kind.All)  // …and its takes on the graph
     var singing by mutableStateOf(false)  // …along to it: see SingPage
+    var replaying by mutableStateOf<Filed?>(null)  // the take replayed, over any page of the Library
     var sound by mutableStateOf(false)  // how singing along to it sounds, in a drawer
     var within by mutableStateOf<Within?>(null)  // in Settings
     var adjusting by mutableStateOf<Adjusting?>(null)  // …one of them, in a drawer
@@ -95,6 +97,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
     fun showRecording() {
         if (full) scope.launch { open.animateTo(1f, quick()) } else {
             places.tab = Tab.Library
+            places.replaying = null
             places.song = app.singing.title
             places.singing = true
         }
@@ -116,8 +119,8 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
         places.adjusting = null
         when {
             tab == Tab.Record && full -> scope.launch { open.animateTo(1f, quick()) }
-            tab == places.tab && tab == Tab.Library -> if (places.singing) places.singing = false else places.song = null
-            else -> places.tab = tab
+            tab == places.tab && tab == Tab.Library -> if (places.replaying != null) places.replaying = null else if (places.singing) places.singing = false else places.song = null
+            else -> { places.tab = tab; places.replaying = null }
         }
     }
 
@@ -131,7 +134,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
                 Tab.Settings -> SettingsPages(app, may, places)
             }
         }
-        BackHandler(places.tab != Tab.Record && !(places.tab == Tab.Library && places.song != null) && !(places.tab == Tab.Settings && places.within != null)) {
+        BackHandler(places.tab != Tab.Record && !(places.tab == Tab.Library && (places.song != null || places.replaying != null)) && !(places.tab == Tab.Settings && places.within != null)) {
             if (recording != null && places.tab == Tab.Library) showRecording() else places.tab = Tab.Record
         }
         val below = under + ICONS + if (recording != null) STRIP else 0.dp

@@ -63,8 +63,8 @@ drag Zong into Applications.
   a tab from Songsterr or a Guitar Pro file, and which of its tracks to sing along to. **Add… → Originals for several
   songs** does them in one go. The first time, it installs yt-dlp for that (about 110 MB), which it then keeps
   up to date by itself.
-- **Listening to a take,** a click on one of its lines plays it from there, and once it's played, ← and → go 5 seconds back and
-  on.
+- **Listening to a take,** a click on one of its lines plays it from there, Space plays and pauses it, and once it's played, ← and → go
+  5 seconds back and on.
 - **Find a song,** above every list of songs, narrows it as you type, whatever the case and accents.
 - **Recording, singing along and tuning each have their own microphone,** picked there and kept for the next time. While
   the one picked isn't connected, the Mac's usual one stands in for it. Singing along, your pitch can be read from one
@@ -466,7 +466,8 @@ not the recording. Nothing is recorded.
 - The melody heard in a recording wanders: its singer slides into notes and bends them, and some are misheard.
   With a tab of the song that has its melody, the picture shows the notes the tab writes instead, as blocks (what
   the singer sings stays, as a thin faint line over them), and you're set against those:
-  `zong original harbor --songsterr` looks the song up on Songsterr by its name and artist, and downloads its
+  `zong original harbor --songsterr` looks the song up on Songsterr by its name and artist, then by its name
+  alone (a cover's tab may have the melody where the artist's own doesn't), and downloads its
   tab's tracks from Songsterr's CDN. If Songsterr doesn't answer, has no tab under that name, or none with the
   melody, it opens a page on your Mac that waits for a tab you pick: open the song's
   tab on songsterr.com and click the **To Zong** bookmark (the first time, drag it to your bookmarks bar from
@@ -534,6 +535,12 @@ takes longer than `zong replay` does (about 3 s for each minute of take, against
 graphics chip, which is kept for filing the takes you record meanwhile. The latest three takes picked are kept
 ready. A take filed without its words (`--no-isolate`) is laid by its melody alone there; `zong replay` hears its
 words first.
+
+The Android app has it too: open a take of a song you can sing along to, and tap **Replay over the melody**. Your Mac lays
+the melody along it when it's there; without it, the phone does, once it has downloaded pitch tracking.
+
+A take you play on the phone, on its own or over the melody, goes on when you lock it or go to another app, with the phone's own
+controls for what's playing. Closing the take, or swiping Zong away, stops it.
 
 A take has its own time: another tempo, an intro of its own, a solo left out, a chorus sung once more. So the melody
 is first laid along the take, each moment of the take given the moment of the original it sings. As nothing is

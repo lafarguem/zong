@@ -1,6 +1,5 @@
 package io.github.lafarguem.zong.ui
 
-import android.media.MediaPlayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,14 +19,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -46,12 +44,12 @@ import io.github.lafarguem.zong.library.Rated
 import io.github.lafarguem.zong.library.State
 import io.github.lafarguem.zong.library.Take
 import io.github.lafarguem.zong.library.stamp
+import io.github.lafarguem.zong.sound.Hearing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import uniffi.zong_core.outline
 import java.io.File
-import java.io.IOException
 
 /** A take, in a drawer. */
 @Composable fun TakeDrawer(app: Zong, places: Places, shown: Shown, below: Dp) {
@@ -63,14 +61,17 @@ import java.io.IOException
         ?.let { take -> app.songs[take.song.orEmpty()]?.takes?.find { it.here?.id == take.id || it.recorded == stamp(take.started) } }
     LaunchedEffect(moved) { if (moved != null) places.take = Shown.Filed(moved.song, moved.file) }
     val (one, other) = was
-    val listening = remember(shown) { Listening() }
+    val under = if (one != null) "Take ${one.number}" else other?.let { time(it.started) }.orEmpty()
+    val listening = remember(shown) {
+        Hearing(app.background, app.scope, one?.song ?: other?.song ?: "Unsorted", under) {
+            if (one != null) app.songs.audio(one, app.sync.mac) else app.takes.file(other!!)
+        }
+    }
     Drawer(below, filed != null || here != null || moved != null, { places.take = null }, {
         key(shown) {
-            Listening(app, shown, listening, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 14.dp)) {
-                if (one != null) app.songs.audio(one, app.sync.mac) else app.takes.file(other!!)
-            }
+            Listening(app, listening, (shown as? Shown.Here)?.let { app.takes[it.id] }?.let(app.takes::file), Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 14.dp))
         }
-    }) { if (one != null) FiledTake(app, one, listening) else if (other != null) HereTake(app, other) }
+    }) { if (one != null) FiledTake(app, places, one, listening) else if (other != null) HereTake(app, other) }
 }
 
 /** Deletes a take or an original, if it's tapped again within a moment. */
@@ -104,11 +105,16 @@ import java.io.IOException
     }
 }
 
-@Composable private fun FiledTake(app: Zong, take: Filed, listening: Listening) = Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
+@Composable private fun FiledTake(app: Zong, places: Places, take: Filed, listening: Hearing) = Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
     Heading(take.song, "Take ${take.number} · ${day(take.recorded)}${if (take.sungAlong) " · sung along" else ""}") { Delete { app.sync.delete(take) } }
     Scores(take.rated)
     Lines("Furthest from the melody", take.rated.furthest, app.recorder.now == null, listening::playFrom)
     Lines("Closest to the melody", take.rated.closest, app.recorder.now == null, listening::playFrom)
+    if (app.songs[take.song]?.canSing == true) Slab("Replay over the melody", Modifier.fillMaxWidth(), colors.front, app.recorder.now == null) {
+        places.take = null
+        places.tab = Tab.Library
+        places.replaying = take
+    }
 }
 
 /** What sorts takes is being downloaded, or it's asked whether it may be, over mobile data. */
@@ -175,26 +181,21 @@ private fun sungAt(line: Line): Float {
     return maxOf(0f, minutes * 60f + seconds - 1)
 }
 
-/** Plays a recording: `file` gets it, which may take a moment. */
-@Composable private fun Listening(app: Zong, key: Any, listening: Listening, modifier: Modifier, file: () -> File) {
+/** Plays a recording. `here`: its file, if that's known before it's played. */
+@Composable private fun Listening(app: Zong, listening: Hearing, here: File?, modifier: Modifier) {
     val busy = app.recorder.now != null  // it would be heard on the take
-    val shape by produceState<List<Float>?>(null, key, listening.file) {
-        val from = listening.file ?: (key as? Shown.Here)?.let { file() } ?: return@produceState
+    val shape by produceState<List<Float>?>(null, listening.file) {
+        val from = listening.file ?: here ?: return@produceState
         value = withContext(Dispatchers.IO) { if (from.extension == "wav") runCatching { outline(from.path, 46u) }.getOrNull() else null }
     }
-    DisposableEffect(key) { onDispose(listening::close) }
+    DisposableEffect(listening) { onDispose(listening::close) }
     LaunchedEffect(busy) { if (busy) listening.pause() }
-    LaunchedEffect(listening.wanted) {
-        if (!listening.wanted) return@LaunchedEffect
-        val here = try { withContext(Dispatchers.IO) { file() } } catch (_: IOException) { return@LaunchedEffect listening.fail("Not on this phone yet") }
-        try { listening.play(here) } catch (_: IOException) { listening.fail("It can't be played") }
-        while (listening.wanted) { listening.look(); delay(50) }
-    }
+    LaunchedEffect(listening.playing) { while (listening.playing) { withFrameNanos {}; listening.look(); delay(50) } }  // no frame comes while the app isn't seen
     val (dim, hot, line) = Triple(colors.dim, colors.hot, colors.line)
     Row(modifier, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        Box(Modifier.size(56.dp).tap(!busy) { if (listening.wanted) listening.pause() else listening.wanted = true }.background(if (busy) colors.line else hot, CircleShape)
-            .semantics { contentDescription = if (listening.wanted) "Pause" else "Play" }, Alignment.Center) {
-            Icon(if (listening.wanted) Icons.Pause else Icons.Play, if (busy) colors.dim else colors.ink, 22.dp)
+        Box(Modifier.size(56.dp).tap(!busy) { if (listening.playing) listening.pause() else listening.play() }.background(if (busy) colors.line else hot, CircleShape)
+            .semantics { contentDescription = if (listening.playing) "Pause" else "Play" }, Alignment.Center) {
+            Icon(if (listening.playing) Icons.Pause else Icons.Play, if (busy) colors.dim else colors.ink, 22.dp)
         }
         Canvas(Modifier.weight(1f).height(56.dp).adjustable("Where it is", listening.at, listening::seek)
             .pointerInput(listening) { detectTapGestures { listening.seek(it.x / size.width) } }
@@ -211,65 +212,4 @@ private fun sungAt(line: Line): Float {
         listening.failed?.let { Text(it, Type.small, colors.dim) }
         if (listening.failed == null && listening.seconds > 0) Text(clock((listening.seconds * (1 - listening.at)).toInt()), Type.small, colors.dim)
     }
-}
-
-@Stable private class Listening {
-    var wanted by mutableStateOf(false)
-    var failed by mutableStateOf<String?>(null); private set  // why
-    var at by mutableFloatStateOf(0f); private set  // from 0 to 1
-    var seconds by mutableFloatStateOf(0f); private set
-    var file by mutableStateOf<File?>(null); private set
-    private var player: MediaPlayer? = null
-    private var moving = false  // to `at`: it isn't there yet
-    private var start: Float? = null  // how many seconds in it's to start, once it's opened and that's known to be where
-
-    suspend fun play(from: File) {
-        if (!wanted) return
-        file = from
-        val player = player ?: opened(from).also {
-            player = it
-            start?.let { seconds -> at = (seconds * 1000 / maxOf(1, it.duration)).coerceIn(0f, 1f) }
-            start = null
-            if (at > 0) move(it)
-        }
-        seconds = player.duration / 1000f
-        failed = null
-        player.start()
-    }
-
-    private suspend fun opened(from: File): MediaPlayer {
-        val new = MediaPlayer()
-        try {
-            withContext(Dispatchers.IO) { new.setDataSource(from.path); new.prepare() }
-        } catch (error: Exception) {  // or it's paused meanwhile
-            new.release()
-            throw error
-        }
-        new.setOnCompletionListener { wanted = false; at = 0f; new.seekTo(0) }
-        new.setOnSeekCompleteListener { moving = false }
-        new.setOnErrorListener { _, _, _ -> fail("It can't be played"); true }
-        return new
-    }
-
-    /** `to`: from 0 to 1. It's played from there once it plays, if it doesn't. */
-    fun seek(to: Float) {
-        at = to.coerceIn(0f, 1f)
-        start = null
-        player?.let(::move)
-    }
-
-    fun playFrom(seconds: Float) {
-        player?.let { seek(seconds * 1000 / maxOf(1, it.duration)) } ?: run { start = seconds }
-        wanted = true
-    }
-
-    private fun move(player: MediaPlayer) {
-        moving = true
-        player.seekTo((at * player.duration).toLong(), MediaPlayer.SEEK_CLOSEST)
-    }
-
-    fun look() { player?.let { if (it.isPlaying && !moving) at = it.currentPosition.toFloat() / maxOf(1, it.duration) } }
-    fun pause() { wanted = false; player?.takeIf { it.isPlaying }?.pause() }
-    fun fail(why: String) { close(); failed = why }
-    fun close() { wanted = false; player?.release(); player = null }
 }

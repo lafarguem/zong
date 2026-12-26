@@ -12,10 +12,12 @@ import io.github.lafarguem.zong.library.Songs
 import io.github.lafarguem.zong.library.Sorter
 import io.github.lafarguem.zong.library.Sync
 import io.github.lafarguem.zong.library.Takes
+import io.github.lafarguem.zong.sound.Background
 import io.github.lafarguem.zong.sound.Listener
 import io.github.lafarguem.zong.sound.Microphone
 import io.github.lafarguem.zong.sound.Models
 import io.github.lafarguem.zong.sound.Recorder
+import io.github.lafarguem.zong.sound.Replaying
 import io.github.lafarguem.zong.sound.Singing
 import io.github.lafarguem.zong.sound.Tracker
 import io.github.lafarguem.zong.sound.Tuner
@@ -40,6 +42,8 @@ class Zong : Application() {
     lateinit var tracker: Tracker private set
     lateinit var singing: Singing private set
     lateinit var tuner: Tuner private set
+    lateinit var background: Background private set
+    lateinit var replaying: Replaying private set
     lateinit var shared: Shared private set
     lateinit var sorter: Sorter private set
     lateinit var sync: Sync private set
@@ -64,6 +68,8 @@ class Zong : Application() {
         preparer = Preparer(this, originals, songs, youtube, listener, shared, scope)
         sorter = Sorter(this, takes, songs, models, listener, shared, preparer, scope)
         sync = Sync(settings, takes, songs, originals, later, sorter, shared, scope)
+        background = Background(this) { recorder.now != null || singing.playing }  // it would be heard on the take
+        replaying = Replaying(this, songs, models, listener, background) { sync.mac?.takeIf { sync.there } }
         sorter.alone = { !sync.there }
         preparer.changed = { sorter.rate(); sync.soon() }
         if (settings.getInt("shown", 1) != SHOWN) {

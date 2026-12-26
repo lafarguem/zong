@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import uniffi.zong_core.Course
 import uniffi.zong_core.Listened
 import uniffi.zong_core.Listening
+import uniffi.zong_core.Playing
 import uniffi.zong_core.playing
 import java.io.File
 import java.io.IOException
@@ -60,16 +61,27 @@ class Listener(private val models: Models, private val quiet: suspend () -> Unit
                     course.step(SEPARATED, progress) { sound.separated(i, network.answer(sound.piece(i), 1, 2, PIECE)) }
                 }
             }
-            models.pitch.open(THREADS, lean = true).use { network ->
-                for (picture in pictures) {
-                    quiet()
-                    course.step(READ, progress) { sound.read(network.answer(picture, 1, 128, MOMENTS)) }
-                }
-            }
+            read(sound, pictures, course, progress)
             quiet()
             val going = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
             val said = course.step(hearing, progress, { going.getFloat(4) }) { lyrics(sound.voice(), going) }
             course.step(rest, progress) { sound.finish(said).also { more?.invoke(sound) } }
+        }
+    }
+
+    /** Only the pitch of the voice, all through, in a WAV. */
+    suspend fun pitch(wav: File, playing: Playing, progress: (Float) -> Unit): ByteArray = withContext(Dispatchers.Default) {
+        Listening.to(wav.path, playing).use { sound ->
+            val pictures = sound.pictures()
+            read(sound, pictures, Course.of(READ * pictures.size), progress)
+            sound.contour()
+        }
+    }
+
+    private suspend fun read(sound: Listening, pictures: List<ByteArray>, course: Course, progress: (Float) -> Unit) = models.pitch.open(THREADS, lean = true).use { network ->
+        for (picture in pictures) {
+            quiet()
+            course.step(READ, progress) { sound.read(network.answer(picture, 1, 128, MOMENTS)) }
         }
     }
 

@@ -461,7 +461,7 @@ def test_a_connection_is_kept_for_the_next_request(singing):
     assert connection.getresponse().will_close  # refused: it starts afresh
 
 
-def test_the_page_replays_a_take(tmp_path):
+def test_the_page_replays_a_take(tmp_path, monkeypatch):
     from zong import replay
 
     shown = replay.Replay("Harbor Lights", "take 1 of 1", [None, -3.0], [None, -3.5], None, [], 0, 0, 0.0, b"the take")
@@ -473,7 +473,10 @@ def test_the_page_replays_a_take(tmp_path):
 
     session = replay.Session(lambda: [{"title": "Harbor Lights", "takes": ["2026-06-01 20:00"]}], prepare)
     cert, key, secret = phone.credentials(tmp_path / "phone")
-    running = phone.Server(Library(tmp_path / "lib"), secret, cert, key, 0, lambda *take: None, replay=session)
+    library = Library(tmp_path / "lib")
+    filed = [SimpleNamespace(name=name) for name in ("first.m4a", "second.m4a")]
+    monkeypatch.setattr(library, "songs", lambda: {"Harbor Lights": filed})
+    running = phone.Server(library, secret, cert, key, 0, lambda *take: None, replay=session)
     threading.Thread(target=running.serve_forever, daemon=True).start()
     served = SimpleNamespace(port=running.server_address[1], secret=secret)
     try:
@@ -481,6 +484,9 @@ def test_the_page_replays_a_take(tmp_path):
         assert sing_request(served, "/replay", key="guess")[0] == 403
         status, take = sing_request(served, "/replay/take?title=Harbor%20Lights&take=1")
         assert status == 200 and take == shown.shown()
+        by_file = "/replay/take?title=Harbor%20Lights&take=2&file="  # whatever its number was
+        assert sing_request(served, by_file + "first.m4a") == (200, shown.shown())
+        assert sing_request(served, by_file + "gone.m4a")[0] == 404
         assert sing_request(served, "/replay/audio?title=Harbor%20Lights&take=1", raw=True) == (200, b"the take")
         for asked in ("title=Harbor%20Lights&take=2", "title=Winter%20Town&take=1", "title=Harbor%20Lights&take=one",
                       "title=Harbor%20Lights"):

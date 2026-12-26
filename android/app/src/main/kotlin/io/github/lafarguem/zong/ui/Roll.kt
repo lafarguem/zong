@@ -29,8 +29,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.lafarguem.zong.library.Lyric
-import io.github.lafarguem.zong.library.Score
+import io.github.lafarguem.zong.library.Tune
 import io.github.lafarguem.zong.sound.Moment
+import io.github.lafarguem.zong.sound.before
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -45,14 +46,14 @@ private val NOTES = listOf("A", "A♯", "B", "C", "C♯", "D", "D♯", "E", "F",
 /** A note's name, from semitones from A440. */
 fun noteName(note: Int) = "${NOTES[note.mod(12)]}${Math.floorDiv(note + 69, 12) - 1}"
 
-/** What the picture of a melody shows (shared/picture.js on the Mac, which tells more). */
-class Roll(val score: Score) {
+/** What the picture of a melody shows (shared/picture.js on the Mac, which tells more). It starts around what you `sang`, if that's known. */
+class Roll(val score: Tune, sang: List<Float> = emptyList()) {
     var low by mutableFloatStateOf(0f)
     val span: Float
     private var goal: Float? = null  // where it's sliding to
 
     init {  // around the middle of the melody, in the octave your voice usually sits in
-        val pitches = (if (score.notes.isNotEmpty()) score.notes.map { it.pitch } else score.contour.filterNotNull()).sorted()
+        val pitches = (if (sang.isNotEmpty()) sang else if (score.notes.isNotEmpty()) score.notes.map { it.pitch } else score.contour.filterNotNull()).sorted()
         fun part(share: Double) = if (pitches.isEmpty()) 0f else pitches[((pitches.size - 1) * share).toInt()]
         span = (ceil(part(0.9) - part(0.1)) + 8).coerceIn(14f, 20f)
         low = (part(0.5) + 12 * score.octaves - span / 2).roundToInt().toFloat()
@@ -83,14 +84,15 @@ class Roll(val score: Score) {
 
 private fun DrawScope.nowLine(color: Color) = drawRect(color, Offset(NOW_AT * size.width, 0f), Size(2.5.dp.toPx(), size.height))
 
-@Composable fun RollPicture(roll: Roll, trace: List<Moment>, now: () -> Double, modifier: Modifier) {
+/** `moved`: how much higher than it is the melody is drawn, in semitones. */
+@Composable fun RollPicture(roll: Roll, trace: List<Moment>, now: () -> Double, modifier: Modifier, moved: Float = 0f) {
     val colors = colors
     val writing = rememberTextMeasurer()
     val names = remember(colors) { HashMap<Int, TextLayoutResult>() }
     val path = remember { Path() }
     Canvas(modifier.clipToBounds().pointerInput(roll) { detectVerticalDragGestures { _, moved -> roll.drag(moved * roll.span / size.height) } }) {
         val at = now()
-        roll.follow(trace, at)
+        roll.follow(trace.before(at), at)
         val low = roll.low
         val step = size.height / roll.span
         fun x(time: Double) = ((NOW_AT + (time - at) / SPAN) * size.width).toFloat()
@@ -98,8 +100,8 @@ private fun DrawScope.nowLine(color: Color) = drawRect(color, Offset(NOW_AT * si
         for (note in floor(low).toInt()..ceil(low + roll.span).toInt()) {
             if (NOTES[note.mod(12)].length > 1) drawRect(colors.key, Offset(0f, y(note + 0.5f)), Size(size.width, step))
         }
-        melody(roll, colors, at, step, ::x, ::y, path)
-        sung(trace, colors, at, step, ::x, ::y, path)
+        melody(roll, moved, colors, at, step, ::x, ::y, path)
+        sung(trace.before(at + (1 - NOW_AT) * SPAN), colors, at, step, ::x, ::y, path)
         for (note in floor(low).toInt()..ceil(low + roll.span).toInt()) {
             val name = names.getOrPut(note) { writing.measure(noteName(note), Type.small.copy(color = colors.dim, fontSize = Type.small.fontSize * 0.8f)) }
             if (step <= name.size.height && NOTES[note.mod(12)].length > 1) continue
@@ -118,7 +120,7 @@ private fun Colors.octave(octave: Int, over: Boolean = false) =
     if (octave == 0) { if (over) fg else dim } else Color.hsl(OCTAVES[octave.mod(4)], 0.5f, if (over) 0.72f else 0.62f)
 
 /** The melody, in every octave: strongest where its singer sings it. */
-private fun DrawScope.melody(roll: Roll, colors: Colors, at: Double, step: Float, x: (Double) -> Float, y: (Float) -> Float, path: Path) {
+private fun DrawScope.melody(roll: Roll, moved: Float, colors: Colors, at: Double, step: Float, x: (Double) -> Float, y: (Float) -> Float, path: Path) {
     val (from, to) = at - NOW_AT * SPAN to at + (1 - NOW_AT) * SPAN
     val (low, high) = roll.low - 1 to roll.low + roll.span + 1
     val score = roll.score
@@ -126,7 +128,7 @@ private fun DrawScope.melody(roll: Roll, colors: Colors, at: Double, step: Float
         if (note.end < from) continue
         if (note.start > to) break
         for (octave in -5..5) {
-            val pitch = note.pitch + 12 * octave
+            val pitch = note.pitch + 12 * octave + moved
             if (pitch !in low..high) continue
             val left = x(note.start)
             val (corner, size) = Offset(left, y(pitch + 0.5f) + 1) to Size(maxOf(x(note.end) - left - 2, 3f), step - 2)
@@ -146,7 +148,7 @@ private fun DrawScope.melody(roll: Roll, colors: Colors, at: Double, step: Float
         path.rewind()
         var before: Float? = null
         for (i in first..last) {
-            val pitch = score.contour[i]?.plus(12 * octave)?.takeIf { it in low..high }
+            val pitch = score.contour[i]?.plus(12 * octave + moved)?.takeIf { it in low..high }
             if (pitch != null) {
                 if (before != null && abs(pitch - before) < 1.5f) path.lineTo(x(i * score.hop), y(pitch))
                 else { path.moveTo(x(i * score.hop), y(pitch)); path.lineTo(x(i * score.hop) + 0.1f, y(pitch)) }
@@ -158,11 +160,13 @@ private fun DrawScope.melody(roll: Roll, colors: Colors, at: Double, step: Float
     }
 }
 
-/** What you sang: green on the melody's note, yellow a semitone off, red further. */
+/** How far from the melody it is: green on its note, yellow a semitone off, red further. */
+fun Colors.near(off: Float?): Color = when (off?.let(::abs)) { null -> fg; in 0f..0.5f -> ok; in 0.5f..1.5f -> near; else -> far }
+
+/** What you sang. */
 private fun DrawScope.sung(trace: List<Moment>, colors: Colors, at: Double, step: Float, x: (Double) -> Float, y: (Float) -> Float, path: Path) {
-    fun kind(moment: Moment): Color = when (val off = moment.off?.let(::abs)) { null -> colors.fg; in 0f..0.5f -> colors.ok; in 0.5f..1.5f -> colors.near; else -> colors.far }
-    var from = trace.size
-    while (from > 0 && trace[from - 1].at > at - NOW_AT * SPAN - 0.5) from--
+    fun kind(moment: Moment) = colors.near(moment.off)
+    val from = trace.before(at - NOW_AT * SPAN - 0.5).size
     var i = from
     while (i < trace.size) {
         val start = trace[i]

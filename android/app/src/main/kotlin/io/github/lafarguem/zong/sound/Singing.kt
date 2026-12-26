@@ -1,15 +1,8 @@
 package io.github.lafarguem.zong.sound
 
 import android.app.Application
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.SharedPreferences
-import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +30,9 @@ import java.util.concurrent.atomic.AtomicReference
 /** A moment you sang: when in the song, its pitch (semitones from A440), and how far from the melody it is. */
 class Moment(val at: Double, val pitch: Float, val off: Float?, val sure: Boolean)
 
+/** Those before then, of moments in time order. */
+fun List<Moment>.before(time: Double): List<Moment> = subList(0, binarySearch { if (it.at < time) -1 else 1 }.inv())
+
 /** A song open to be sung along to. */
 class Session(val score: Score, val player: Player) {
     val trace = ArrayList<Moment>()  // in time order. On the main thread, as all of this
@@ -57,20 +53,11 @@ class Singing(private val app: Application, private val microphone: Microphone, 
     var voice by mutableStateOf(settings.getFloat("voice", 0.5f)); private set
     var shift by mutableIntStateOf(0); private set  // ms: how much later than the system says the headphones are heard
     private val scope: CoroutineScope get() = (app as Zong).scope
-    private val audio = app.getSystemService(AudioManager::class.java)
     private var headphones: AudioDeviceInfo? = null
     private var opening: Job? = null
     private var reading: Job? = null
     private var listening: AutoCloseable? = null
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-        .setOnAudioFocusChangeListener { if (it < 0 && !recording) pause() }.build()
-
-    init {
-        app.registerReceiver(object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) { if (recording) finish() else pause() }  // the headphones were unplugged
-        }, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
-    }
+    private val focus = Focus(app, lost = { if (!recording) pause() }, unplugged = { if (recording) finish() else pause() })
 
     fun open(title: String) {
         if (recording) return
@@ -100,7 +87,7 @@ class Singing(private val app: Application, private val microphone: Microphone, 
 
     fun play(from: Double? = null) {
         val session = session ?: return
-        audio.requestAudioFocus(focus)
+        focus.take()
         val start = from ?: session.player.at().takeIf { it < session.player.seconds - 0.2 } ?: 0.0
         session.trace.removeAll { it.at >= start }  // sung again from there
         session.player.play(start)
@@ -117,7 +104,7 @@ class Singing(private val app: Application, private val microphone: Microphone, 
         listening = null
         reading?.cancel()
         reading = null
-        audio.abandonAudioFocusRequest(focus)
+        focus.leave()
         session?.let(::learnDelay)
     }
 
@@ -196,7 +183,7 @@ class Singing(private val app: Application, private val microphone: Microphone, 
 
     /** What the song plays in: Bluetooth headphones are heard later than the system says, each pair by as much of its own. */
     private fun lookAtHeadphones() {
-        headphones = audio.getAudioDevicesForAttributes(focus.audioAttributes).firstOrNull()?.takeIf { it.type in WIRELESS }
+        headphones = focus.device?.takeIf { it.type in WIRELESS }
         shift = settings.getInt("shift-${headphones?.address ?: WIRED}", 0)
     }
 

@@ -18,9 +18,15 @@ const val KEPT_RATE = 48_000  // of what's kept of songs' originals: the only on
 private const val KEPT_BITS = 96_000  // a second
 
 /** A recording, decoded: its samples stay in a file, not in memory. */
-class Decoded(val rate: Int, val channels: Int, private val samples: ShortBuffer) {
+class Decoded(val rate: Int, val channels: Int, val wav: File, private val samples: ShortBuffer) {
     val frames get() = samples.limit() / channels
     val seconds get() = frames.toDouble() / rate
+
+    /** Only what's from `start` to `end`, in seconds. */
+    fun part(start: Double, end: Double): Decoded {
+        val (from, to) = listOf(start, end).map { (it * rate).toInt().coerceIn(0, frames) * channels }
+        return Decoded(rate, channels, wav, (samples.duplicate().position(from).limit(to) as ShortBuffer).slice())
+    }
 
     /** The sample at this frame, on the left (0) or the right (1). */
     fun at(frame: Int, side: Int): Short = if (frame < frames) samples.get(frame * channels + minOf(side, channels - 1)) else 0
@@ -39,8 +45,13 @@ fun decoded(file: File, cache: File): Decoded {
     whole.setLastModified(System.currentTimeMillis())
     // Only the latest few are kept: a song takes 40 MB.
     cache.listFiles().orEmpty().sortedByDescending(File::lastModified).drop(8).forEach(File::delete)
-    val sound = samples(whole)
-    return Decoded(sound.getInt(24), sound.getShort(22).toInt(), (sound.position(HEAD) as ByteBuffer).slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer())
+    return opened(whole)
+}
+
+/** One that's a WAV already. */
+fun opened(wav: File): Decoded {
+    val sound = samples(wav)
+    return Decoded(sound.getInt(24), sound.getShort(22).toInt(), wav, (sound.position(HEAD) as ByteBuffer).slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer())
 }
 
 /** Makes a WAV of any recording. Waits. */

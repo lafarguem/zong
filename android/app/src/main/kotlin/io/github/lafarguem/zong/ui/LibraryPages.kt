@@ -84,7 +84,9 @@ import kotlinx.coroutines.launch
     val scrolls = remember { listOf(LazyListState(), LazyListState()) }
     BackHandler(places.song != null) { places.song = null }
     val song = places.song
+    val replayed = places.replaying
     when {
+        replayed != null -> ReplayPage(app, places, replayed)
         song == null -> Lists(app, places, lists, scrolls)
         places.singing -> SingPage(app, may, places)
         else -> SongPage(app, places, app.songs[song])

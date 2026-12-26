@@ -27,13 +27,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import io.github.lafarguem.zong.Zong
 import io.github.lafarguem.zong.library.State
-import io.github.lafarguem.zong.sound.Session
+import io.github.lafarguem.zong.sound.Moment
 import io.github.lafarguem.zong.sound.Use
+import io.github.lafarguem.zong.sound.before
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The pitch tracker is on its way: you can sing meanwhile, but not see how. */
-@Composable private fun GettingTracker(app: Zong) = Column(Modifier.padding(horizontal = EDGE, vertical = 12.dp)) {
+@Composable fun GettingTracker(app: Zong) = Column(Modifier.padding(horizontal = EDGE, vertical = 12.dp)) {
     val model = app.models.pitch
     val all = (model.bytes / 1_000_000).toInt()
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
@@ -77,7 +78,7 @@ import kotlin.math.roundToInt
             if (session != null) Lyrics(session.score.lyrics, now, Modifier.fillMaxSize()) else Loading(Modifier.width(220.dp).height(24.dp))
         }
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = EDGE), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Box { if (session != null) Voice(session, now) }
+            Box { if (session != null) Voice(session.trace, now) }
             SoundButton(places)
         }
         Controls(app, may, places, now, session != null)
@@ -96,12 +97,8 @@ import kotlin.math.roundToInt
             take.rated?.overall?.let { Text(outOfTen(it), Type.figures) }
         }
         if (!started && take?.state == State.Filing) Progress(app.takes.progress(take) ?: 0f)
-        if (started) Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Box(Modifier.offset(x = (-10).dp).size(44.dp, 60.dp).tap(onClick = singing::rewind).semantics { contentDescription = "Back to the start" }, Alignment.Center) { Icon(Icons.Start, colors.fg, 24.dp) }
-            Box(Modifier.height(60.dp).tap { singing.skip(-10.0) }, Alignment.Center) { Text("−10 s", Type.strong) }
-            Slab(if (singing.playing) "Pause" else "Play", Modifier.width(140.dp), colors.hot) { if (singing.playing) singing.pause() else may.listening { singing.play() } }
-            Box(Modifier.height(60.dp).tap { singing.skip(10.0) }, Alignment.Center) { Text("+10 s", Type.strong) }
-        } else Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.spacedBy(16.dp)) {
+        if (started) Transport(singing.playing, Modifier, singing::rewind, singing::skip) { if (singing.playing) singing.pause() else may.listening { singing.play() } }
+        else Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.spacedBy(16.dp)) {
             Slab("Play", Modifier.width(92.dp), colors.soft, free) { may.listening { singing.play() } }
             RecordButton(7.dp, 12.dp, Modifier.weight(1f).height(60.dp), free, { may.recording(singing::record) }) {
                 Text("Record", Type.name, colors.bg.copy(alpha = if (free) 1f else 0.35f))
@@ -110,9 +107,18 @@ import kotlin.math.roundToInt
     }
 }
 
+/** Plays and pauses, and moves in what's played. */
+@Composable fun Transport(playing: Boolean, modifier: Modifier, onStart: () -> Unit, onSkip: (Double) -> Unit, onPlay: () -> Unit) =
+    Row(modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Box(Modifier.offset(x = (-10).dp).size(44.dp, 60.dp).tap(onClick = onStart).semantics { contentDescription = "Back to the start" }, Alignment.Center) { Icon(Icons.Start, colors.fg, 24.dp) }
+        Box(Modifier.height(60.dp).tap { onSkip(-10.0) }, Alignment.Center) { Text("−10 s", Type.strong) }
+        Slab(if (playing) "Pause" else "Play", Modifier.width(140.dp), colors.hot, onClick = onPlay)
+        Box(Modifier.height(60.dp).tap { onSkip(10.0) }, Alignment.Center) { Text("+10 s", Type.strong) }
+    }
+
 /** The note you're on, and how far from its middle. */
-@Composable private fun Voice(session: Session, now: Double) {
-    val latest = session.trace.takeLast(24).filter { it.sure && now - it.at < 0.6 }.takeLast(8)
+@Composable fun Voice(trace: List<Moment>, now: Double) {
+    val latest = trace.before(now + 0.01).takeLast(24).filter { it.sure && now - it.at < 0.6 }.takeLast(8)
     if (latest.size < 3) return
     val pitch = latest.map { it.pitch }.sorted()[latest.size / 2]
     val note = pitch.roundToInt()

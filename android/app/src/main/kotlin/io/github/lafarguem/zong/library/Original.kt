@@ -6,9 +6,12 @@ import uniffi.zong_core.Heard
 import uniffi.zong_core.Melody
 import uniffi.zong_core.Note
 import uniffi.zong_core.SungLine
+import uniffi.zong_core.SungWord
+import uniffi.zong_core.Syllable
 import uniffi.zong_core.TabSyllable
 import uniffi.zong_core.TabWord
 import uniffi.zong_core.asWritten
+import uniffi.zong_core.follow
 import uniffi.zong_core.heardLines
 import uniffi.zong_core.octaves
 import uniffi.zong_core.tabLines
@@ -23,12 +26,29 @@ private const val SURE = 0.5f  // how sure the tracker is of a voice, for it to 
 class Word(val text: String, val start: Double, val end: Double, val letters: List<Pair<Int, Double>>)  // how many are sung by when
 class Lyric(val text: String, val start: Double, val end: Double, val words: List<Word>)
 
-/** What it takes to sing along to a song. */
-class Score(val title: String, val lyrics: List<Lyric>, val octaves: Int, val notes: List<Note>, val contour: List<Float?>, val band: File, val voice: File) {
+/** A melody and its words, as they're drawn. */
+open class Tune(val lyrics: List<Lyric>, val octaves: Int, val notes: List<Note>, val contour: List<Float?>) {
     val hop = HOP
     val sure = SURE
     val melody = Melody(notes, hop, contour)
 }
+
+/** What it takes to sing along to a song. */
+class Score(val title: String, lyrics: List<Lyric>, octaves: Int, notes: List<Note>, contour: List<Float?>, val band: File, val voice: File) : Tune(lyrics, octaves, notes, contour)
+
+/** What it takes to replay a take over its song's melody (replay.py), laid along the take: `sung` is your pitch all through, `lean` how far from that melody
+ * your voice sits, in semitones. */
+class Replayed(val tune: Tune, val sung: List<Float?>, val lean: Float) {
+    companion object {
+        /** As the Mac says it. */
+        fun of(json: JSONObject) = Replayed(Tune(lyrics(json.getJSONArray("lines")), 0, notes(json.optJSONArray("notes")), pitches(json.getJSONObject("contour").getJSONArray("pitch"))),
+            pitches(json.getJSONObject("sung").getJSONArray("pitch")), json.getDouble("lean").toFloat())
+    }
+}
+
+private fun notes(json: JSONArray?) = json?.arrays().orEmpty().map { Note(it.getDouble(0), it.getDouble(1), it.getDouble(2).toFloat()) }
+private fun pitches(json: JSONArray?): List<Float?> = json?.let { all -> List(all.length()) { if (all.isNull(it)) null else all.getDouble(it).toFloat() } }.orEmpty()
+private fun pitches(bytes: ByteArray): List<Float?> = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { all -> List(all.remaining()) { i -> all.get(i).takeUnless(Float::isNaN) } }
 
 /** The tab whose notes are followed: the `track` of those it has. */
 data class Tab(val name: String, val source: String, val track: String, val tracks: List<String>)
@@ -54,9 +74,7 @@ class Original private constructor(private val title: String, private val folder
     val heard: Heard? by lazy { heard(json.getJSONObject("melody")) }
     /** The same, under its lyrics as written when it has them: what takes are compared with, for the lines shown to be those. */
     val written: Heard? by lazy { heard?.let { heard -> json.optJSONObject("lyrics")?.optJSONArray("text")?.let { asWritten(it.strings(), heard) } ?: heard } }
-    private val pitch: List<Float?> by lazy {
-        json.optJSONArray("contour")?.let { all -> (0 until all.length()).map { if (all.isNull(it)) null else all.getDouble(it).toFloat() } }.orEmpty()
-    }
+    private val pitch: List<Float?> by lazy { pitches(json.optJSONArray("contour")) }
 
     /** Its singer's pitch all through, as the core takes it. */
     val contour: ByteArray get() = ByteBuffer.allocate(pitch.size * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).apply { for (one in pitch) putFloat(one ?: Float.NaN) }.array()
@@ -65,7 +83,16 @@ class Original private constructor(private val title: String, private val folder
 
     /** `takes`: yours, the oldest first, to have the melody where your voice is. */
     fun score(takes: List<Heard>, otherwise: Int): Score = Score(title, lyrics(lines()), if (takes.isEmpty()) otherwise else octaves(contour, takes),
-        json.optJSONObject("tab")?.getJSONArray("notes")?.arrays()?.map { Note(it.getDouble(0), it.getDouble(1), it.getDouble(2).toFloat()) }.orEmpty(), pitch, part("band")!!, part("voice")!!)
+        written(), pitch, part("band")!!, part("voice")!!)
+
+    /** The notes its tab writes. */
+    private fun written() = notes(json.optJSONObject("tab")?.getJSONArray("notes"))
+
+    /** Laid along a take, whose pitch all through is `sung`: `take` is what was heard in it, if that's known. */
+    fun replayed(sung: ByteArray, take: Heard?): Replayed {
+        val laid = follow(sung, take, contour, heard!!, written().ifEmpty { null }, sungLines(lines()))
+        return Replayed(Tune(lyrics(laid.lines.json()), 0, laid.notes.orEmpty(), pitches(laid.contour)), pitches(sung), laid.lean.toFloat())
+    }
 
     /** The lines shown: its lyrics as written; else the words its tab writes under its notes; else the words heard. */
     private fun lines(): JSONArray = json.optJSONObject("lyrics")?.optJSONArray("lines")?.takeIf { it.length() > 0 }
@@ -113,6 +140,10 @@ private fun List<SungLine>.json() = JSONArray(map { line ->
         JSONArray(listOf(word.text, word.start, word.end) + if (word.syllables.isEmpty()) emptyList() else listOf(JSONArray(word.syllables.map { JSONArray(listOf(it.letters.toInt(), it.since)) })))
     }))
 })
+
+private fun sungLines(lines: JSONArray) = lyrics(lines).map { line ->
+    SungLine(line.text, line.start, line.end, line.words.map { word -> SungWord(word.text, word.start, word.end, word.letters.map { (letters, since) -> Syllable(letters.toUInt(), since) }) })
+}
 
 private fun lyrics(lines: JSONArray) = lines.objects().map { line ->
     Lyric(line.getString("text"), line.getDouble("start"), line.getDouble("end"), line.getJSONArray("words").arrays().map { word ->

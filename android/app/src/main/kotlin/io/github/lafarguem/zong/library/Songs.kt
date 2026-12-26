@@ -222,6 +222,23 @@ class Songs(private val folder: File, private val heard: File, private val later
         return file
     }
 
+    /** What the Mac makes of a take to replay it, kept in `cache` until the song's original changes. Null if it's not there, or doesn't have the take, or that
+     * original: it's for this phone to do. Waits. */
+    fun replayed(take: Filed, mac: Mac?, cache: File): Replayed? {
+        if (take.here != null || take.song in originals.kept) return null
+        val original = place(take.song).resolve("original.json").lastModified()
+        val kept = cache.resolve("${hashed("${take.song}/${take.file}")}-$original.json")
+        runCatching { return Replayed.of(JSONObject(kept.readText())) }
+        val made = try { mac?.json("/replay/take", "title" to take.song, "file" to take.file, "take" to "${take.number}") } catch (_: IOException) { null } ?: return null
+        cache.mkdirs()
+        kept.replace(made.toString())
+        cache.listFiles().orEmpty().sortedByDescending(File::lastModified).drop(50).forEach(File::delete)
+        return Replayed.of(made)
+    }
+
+    /** What was heard in a take sorted here. */
+    fun listened(take: Filed) = take.here?.let(takes::listened)
+
     /** The takes whose recording hasn't come yet, the latest first. Forgets the recordings of those there aren't any more. */
     fun unheard(): List<Filed> {
         val takes = theirs.flatMap(Song::takes)
