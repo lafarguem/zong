@@ -123,6 +123,10 @@ const PHANTOMS: [&str; 12] = [
     "thanks for listening",
 ];
 
+/// …and a subtitler's credit, whoever it is ("Sous-titrage ST' 501").
+const CREDITS: [&str; 9] =
+    ["sous titrage", "sous titres", "subtitles by", "subtitled by", "untertitel", "subtítulos", "legendas pela comunidade", "sottotitoli", "субтитры"];
+
 /// The lines sung, of what Whisper said: without what it only imagines, nor asides, and with each word as words() writes it.
 #[uniffi::export]
 pub fn sung(lines: Vec<Said>) -> Vec<Said> {
@@ -149,7 +153,7 @@ type Place = (usize, usize, f64, f64);
 fn cleaned(line: &[u8], text: &[u8], places: &[Place]) -> Option<Said> {
     let line = String::from_utf8_lossy(&without_asides(line)).split_whitespace().collect::<Vec<_>>().join(" ");
     let written = words(&line).join(" ");
-    if written.is_empty() || PHANTOMS.contains(&written.as_str()) {
+    if written.is_empty() || PHANTOMS.contains(&written.as_str()) || CREDITS.iter().any(|credit| written.starts_with(credit)) {
         return None;
     }
     let kept = without_asides(text);
@@ -159,6 +163,7 @@ fn cleaned(line: &[u8], text: &[u8], places: &[Place]) -> Option<Said> {
 
 /// The lines sung, from what Whisper said (cpp/hear.cpp): for each, \x1E, when it starts and ends, then each piece of it: \x1F, when
 /// it's over, and its text. Times are in hundredths of a second.
+#[uniffi::export]
 pub fn spoken(said: &[u8]) -> Vec<Said> {
     let mut lines = Vec::new();
     let mut before = 0.0; // when the last piece was over

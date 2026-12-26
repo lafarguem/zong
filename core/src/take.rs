@@ -8,7 +8,7 @@ use crate::{
     follow::contour,
     instrument::Instrument,
     live::peak,
-    lyrics::{Said, spoken},
+    lyrics::Said,
     mel::{BANDS, HOP as MOMENT, Mel, RATE as VOICE_RATE},
     melody::Note,
     rating::{self, HOP, median, own_tuning, stretches},
@@ -157,8 +157,8 @@ impl Listening {
         }));
     }
 
-    /// What it all makes, with what Whisper `said` of the voice.
-    pub fn finish(&self, said: &[u8]) -> Listened {
+    /// What it all makes, with the lines `said` in the voice.
+    pub fn finish(&self, said: Vec<Said>) -> Listened {
         let (cents, sure): (Vec<f64>, Vec<f32>) = self.pitch.lock().unwrap().iter().copied().unzip();
         let voiced: Vec<bool> = sure.iter().map(|sure| *sure > SURE).collect();
         let instrument = Instrument::of(&self.instrument.lock().unwrap(), RATE);
@@ -167,7 +167,7 @@ impl Listening {
             playing: self.playing,
             pitch: rating::pitch(&cents, &voiced, tuning),
             tempo: instrument.tempo_spread(),
-            heard: heard(&instrument, tuning, &cents, &voiced, spoken(said)),
+            heard: heard(&instrument, tuning, &cents, &voiced, said),
         }
     }
 

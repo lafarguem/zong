@@ -68,12 +68,18 @@ def keep(songs: Library, song: str, sung, contour, stems, source: str, shown: st
 
 def write_lyrics(songs: Library, song: str, token: str | None, listener: Listener) -> None:
     """Gets the song's lyrics from Genius, to show while singing along instead of the words heard in its
-    original, and times them in it (along.written()). Only for a song Genius recognized a take of."""
+    original, and times them in it (along.written()). It's the song Genius recognized a take of, or else the one of
+    that title it recognizes the original as."""
     original, genius_id = songs.original(song), songs.genius_id(song)
-    if genius_id is None or original is None or original.melody is None:
+    if original is None or original.melody is None:
         return
     try:
-        if token:  # a take may have been recognized as someone's cover of it, written their way
+        if genius_id is None:
+            found = genius.identify(original.melody.lines, token) if token else []
+            if not found or not zong_core.same_title(found[0].title, song):
+                return
+            genius_id = found[0].genius_id
+        elif token:  # a take may have been recognized as someone's cover of it, written their way
             genius_id = genius.original(genius.Candidate(song, "", genius_id), token).genius_id
         with listener.step(f"Getting the lyrics of “{song}” from Genius…"):
             url, text = genius.lyrics(genius_id)

@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from zong import zong_core
+from zong.audio import SAMPLE_RATE
 
 MODEL = os.environ.get("ZONG_WHISPER_MODEL", "mlx-community/whisper-large-v3-turbo")
 
@@ -70,8 +71,16 @@ def _telling(progress: Callable[[float], None] | None):
 
 def transcribe(samples: np.ndarray, language: str | None = None,
                progress: Callable[[float], None] | None = None) -> list[Line]:
-    """The sung lines Whisper hears in 16 kHz mono samples, with when each word is sung. `progress` is told how much of
-    them is done, from 0 to 1, every half a minute of them."""
+    """The sung lines Whisper hears in 16 kHz mono samples, with when each word is sung. What it missed of them is listened to
+    again (core/src/missed.rs). `progress` is told how much of them is done, from 0 to 1, every half a minute of them."""
+    said = _said(samples, language, progress)
+    for part in zong_core.missed(samples.astype("<f4").tobytes(), said):
+        there = samples[int(part.start * SAMPLE_RATE):int(part.end * SAMPLE_RATE)]
+        said = zong_core.heard_again(said, _said(there, language), part)
+    return [Line(line.text, [Word(word.text, word.start, word.end) for word in line.words]) for line in said]
+
+
+def _said(samples: np.ndarray, language: str | None, progress: Callable[[float], None] | None = None) -> list[zong_core.Said]:
     import mlx.core as mx
     import mlx_whisper  # slow to import, so only when a take needs it
 
@@ -88,7 +97,6 @@ def transcribe(samples: np.ndarray, language: str | None = None,
             word_timestamps=True,  # to tell which note is sung on which word (melody.py)
         )
     segments: Any = result["segments"]
-    said = [zong_core.Said(text=line["text"], words=[
+    return zong_core.sung([zong_core.Said(text=line["text"], words=[
         zong_core.SaidWord(text=word["word"], start=float(word["start"]), end=float(word["end"])) for word in line.get("words", [])])
-        for line in segments]
-    return [Line(line.text, [Word(word.text, word.start, word.end) for word in line.words]) for line in zong_core.sung(said)]
+        for line in segments])

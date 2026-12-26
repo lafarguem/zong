@@ -24,7 +24,8 @@ Pitch, against the song's scale:
    voice. It takes about 4 s per minute of recording on the GPU. Skip it with
    `--no-isolate`; the take is then rated later, when `progress` or `play --rating` needs it.
 2. **Whisper transcribes the lyrics** of the whole take, with when each word is sung (for rating
-   against the original's melody, below).
+   against the original's melody, below). Where the voice sings and hardly any words were heard, it listens again to that alone:
+   Whisper can miss a whole verse after a long intro.
 3. **Your earlier takes:** if the lyrics clearly match a song you've already recorded,
    the take is filed there.
 4. **Genius:** for a song you haven't recorded before, a few lyric lines are searched on
@@ -35,7 +36,8 @@ Pitch, against the song's scale:
    name you type (Tab completes your song names), or leave the take in `Unsorted/`.
 
 Everything runs on your Mac. Only step 4 goes online, and it sends only a few lyric
-lines, then the Genius id of the song they found, to ask whether it's a cover. The only other times Zong
+lines, then the Genius id of the song they found, to ask whether it's a cover. It does the same with the words heard in a song's
+original, to get its lyrics, when Genius hasn't recognized a take of it. The only other times Zong
 goes online are when you ask it to find a song's original on YouTube
 (see [Rating against the original melody](#rating-against-the-original-melody)), or to get a tab from Songsterr.
 The desktop app also asks GitHub whether there's a newer version when it opens, and keeps the yt-dlp it installs up to
@@ -489,7 +491,7 @@ not the recording. Nothing is recorded.
   and give the tab again. Repeats and alternate endings are followed; a Guitar Pro file with alternate endings or
   jumps (D.S., coda) isn't read.
 - The words under the picture are the song's lyrics as Genius writes them, when Genius recognized one of your takes
-  of it: each word shown when the same word was heard in the recording, so what Whisper misheard reads right. They're
+  of it, or else recognizes the original as a song of that title: each word shown when the same word was heard in the recording, so what Whisper misheard reads right. They're
   fetched from the song's page on genius.com when you set the original (and by `zong serve`, once, for originals
   set before); `zong original harbor` says where they're from. A line misheard all through is shown when the words heard in its place were sung. On 9 songs, 274 of Genius's
   289 lines were timed this way; a line nothing was heard of (a "woah", a backing voice) is left out. Without them (Genius
@@ -543,7 +545,8 @@ A take you play on the phone, on its own or over the melody, goes on when you lo
 controls for what's playing. Swiping Zong away stops it.
 
 On both the Mac and the phone, a take you play stays in a bar at the bottom while you look at something else in Zong, playing or paused: click it to
-go back to the take, or its × to stop it. Recording stops it too.
+go back to the take, or its × to stop it. Recording stops it too. On the phone, that bar is the
+take's drawer, closed: drag it up to open it. Another take's drawer, opened meanwhile, comes over it, as over the red bar of a take being recorded.
 
 While takes are sorted or an original is set, by the phone or by your Mac for it, a notification on the phone says how far it is, even with Zong closed.
 

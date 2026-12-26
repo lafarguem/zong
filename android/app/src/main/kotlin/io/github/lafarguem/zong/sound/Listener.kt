@@ -12,7 +12,11 @@ import uniffi.zong_core.Course
 import uniffi.zong_core.Listened
 import uniffi.zong_core.Listening
 import uniffi.zong_core.Playing
+import uniffi.zong_core.Said
+import uniffi.zong_core.heardAgain
+import uniffi.zong_core.missed
 import uniffi.zong_core.playing
+import uniffi.zong_core.spoken
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -85,17 +89,28 @@ class Listener(private val models: Models, private val quiet: suspend () -> Unit
         }
     }
 
-    private suspend fun lyrics(voice: ByteArray, going: ByteBuffer): ByteArray = coroutineScope {
+    /** The lines sung in it. What was missed of them is listened to again (core/src/missed.rs). */
+    private suspend fun lyrics(voice: ByteArray, going: ByteBuffer): List<Said> {
+        val at = { seconds: Double -> (seconds * VOICE_RATE).toInt() * Float.SIZE_BYTES }
+        val first = said(voice, going)
+        return missed(voice, first).fold(first) { lines, part ->
+            quiet()
+            heardAgain(lines, said(voice.copyOfRange(at(part.start), at(part.end)), going), part)
+        }
+    }
+
+    private suspend fun said(voice: ByteArray, going: ByteBuffer): List<Said> = coroutineScope {
         val samples = ByteBuffer.allocateDirect(voice.size).put(voice)
         val watching = launch { try { awaitCancellation() } finally { going.putInt(0, 1) } }  // stops it if this is
         val said = Whisper.hear(models.lyrics.file.path, samples, THREADS, going)
         ensureActive()
         watching.cancelAndJoin()
-        said ?: throw IOException("the lyrics couldn't be read")
+        spoken(said ?: throw IOException("the lyrics couldn't be read"))
     }
 
     private companion object {
         const val THREADS = 6
+        const val VOICE_RATE = 16_000  // samples a second
         const val SPAN = 30  // seconds the lyrics are heard at a time
         // How many seconds each step takes, on a OnePlus 13…
         const val OPENED = 3.6

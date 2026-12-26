@@ -10,7 +10,7 @@ import pytest
 from conftest import SONGS, add_take, mishear, recording
 from test_melody import LINES, lines_off, sing
 
-from zong import cli, feedback, melody, originals, player, widgets, youtube
+from zong import cli, config, feedback, genius, melody, originals, player, widgets, youtube
 from zong.lyrics import words
 from zong.rating import Metrics
 
@@ -488,6 +488,29 @@ def test_singing_along_shows_the_lyrics_genius_has_of_a_recognized_song(harbor, 
     assert harbor.library.original("Harbor Lights").lyrics == {
         "from": "https://genius.com/winter-town-lyrics", "text": ["Down the winter town we go"] * 8, "lines": []}
     assert originals.to_sing_along(harbor.library, "Harbor Lights").lines == along.lines(misheard)
+
+
+def test_with_no_take_of_a_song_its_original_tells_genius_which_it_is(harbor, monkeypatch):
+    harbor.lyrics[7] = ("https://genius.com/harbor-lights-lyrics", [line.upper() + "!" for line in LINES])
+    config.save(config.Config(library=str(harbor.library.root), genius_token="token"))
+    found = [genius.Candidate("Winter Town", "Someone", 7, True)]
+    monkeypatch.setattr(genius, "identify", lambda lines, token: found)
+    set_original(harbor, sing())  # it sounds like another song: that one's lyrics aren't shown
+    assert harbor.library.original("Harbor Lights").lyrics is None
+
+    found[0] = genius.Candidate("Harbor lights", "The Originals", 7, True)
+    result = set_original(harbor, sing())
+    assert f"shows its lyrics from Genius ({len(LINES)} lines)" in text(result)
+
+
+def test_a_line_misheard_before_any_other_is_shown_when_it_was_sung():
+    from zong import along
+
+    heard = sing(hear=lambda w: w)
+    first = [word for word in heard.words if word[3] == 0]
+    heard.words[:len(first)] = [("hmm", start, end, line) for _, start, end, line in first]
+    lines = along.written(LINES, heard)
+    assert lines[0]["text"] == LINES[0] and abs(lines[0]["start"] - first[0][1]) < 0.01
 
 
 def test_a_batch_asks_every_question_first_then_sets_each_original_and_looks_for_its_tab(online, tone, monkeypatch):

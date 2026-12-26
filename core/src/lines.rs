@@ -336,7 +336,8 @@ impl Timing<'_> {
             let end = (at..count).find(|&k| times[k].is_some()).unwrap_or(count);
             // The end of the line before them comes right after its last heard word, the start of the line after them
             // right before its first. Whole lines in between are sung where other words were heard meanwhile (the
-            // line, misheard all through); failing any, they share what time is left, if it's a time to sing them in.
+            // line, misheard all through); failing any, they share what time is left, if it's a time to sing them in. Those
+            // before anything heard, or after it all, only are where other words were.
             let head = (at..end).find(|&k| at == 0 || line(k) != line(at - 1)).unwrap_or(end);
             let tail = (head..end).rev().find(|&k| end == count || line(k) != line(end)).map_or(head, |k| k + 1);
             let mut low = at.checked_sub(1).and_then(|k| times[k]).map(|(_, end)| end);
@@ -354,8 +355,10 @@ impl Timing<'_> {
                 spread(&mut times[tail..end], since, to);
                 high = Some(since);
             }
-            if let (true, Some(low), Some(high)) = (tail > head, low, high) {
+            if tail > head {
                 let many = tail - head;
+                let between = low.is_some() && high.is_some();
+                let (low, high) = (low.unwrap_or(0.0), high.unwrap_or(f64::INFINITY));
                 let among = |words: &[(f64, f64)]| -> Vec<(f64, f64)> { words.iter().copied().filter(|w| low <= w.0 && w.1 <= high).collect() };
                 let mut others = among(&unnoted);
                 if others.is_empty() {
@@ -364,7 +367,7 @@ impl Timing<'_> {
                 let (from, to) = others.first().map_or((low, high), |w| (w.0, others.iter().map(|w| w.1).fold(f64::MIN, f64::max)));
                 // With a tab's words, a line that's neither on its notes nor heard isn't sung there: one written
                 // more times than its singer sings it (13 "Fall back into place" for 8), say.
-                let fits = if others.is_empty() { self.tab.is_empty() && to - from <= SLOWEST * many as f64 } else { many <= 2 * others.len() + 2 };
+                let fits = if others.is_empty() { between && self.tab.is_empty() && to - from <= SLOWEST * many as f64 } else { many <= 2 * others.len() + 2 };
                 if fits && FASTEST * many as f64 <= to - from {
                     // not 17 written "woah"s on the 2 heard
                     spread(&mut times[head..tail], from, to);
