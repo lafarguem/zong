@@ -154,7 +154,7 @@ progress:not([value])::-webkit-progress-bar { background: none; }
 
 #toast.wrong { background: var(--hot); color: var(--ink); box-shadow: -5px 0 var(--echo2), -10px 0 var(--echo3); }
 /* The bar at the bottom (bar.js): what's played, once it's off the page, or the take being recorded. It comes up from there, and goes back. */
-.foot { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; height: var(--foot); transform: translateY(100%); visibility: hidden; transition: --open var(--slide), transform var(--slide), visibility 0s .3s; }
+.foot { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; height: var(--foot); transform: translateY(100%); visibility: hidden; transition: --open var(--slide), transform var(--slide), opacity .28s ease-out, visibility 0s .3s; }
 .foot.up { transform: none; visibility: visible; transition-delay: 0s; }
 .barred { padding-bottom: var(--foot); }
 .barred #toast { bottom: calc(var(--foot) + 24px); }
@@ -163,10 +163,17 @@ progress:not([value])::-webkit-progress-bar { background: none; }
 #mini .play { flex: none; width: 44px; height: 44px; margin: 0; border-radius: 50%; background: var(--hot); color: var(--ink); }
 #mini .bar { flex: 1.4; margin: 0; }
 #mini .bar input { flex: 1; min-width: 0; }
-#mini-open { flex: 1; min-width: 0; border: 0; display: flex; flex-direction: column; font-weight: 400; line-height: 1.3; }
+#mini > :not(#mini-open) { position: relative; z-index: 1; }
+#mini-open { position: static; flex: 1; min-width: 0; border: 0; display: flex; flex-direction: column; font-weight: 400; line-height: 1.3; }
 #mini-open > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 #mini-open strong { font: 700 18px/1.25 var(--heavy); letter-spacing: -.025em; }
+#mini-open::after { content: ""; position: absolute; inset: 0; }  /* anywhere on the bar opens it, but on what else is there */
 #mini-open:hover strong { text-decoration: underline; text-decoration-color: var(--hot); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+/* Opened, its button and its position go to their places on the page of what's played (openAloud() in bar.js), which comes in under them. */
+.arriving * { transition: none !important; }
+::view-transition-group(*) { animation-duration: .34s; animation-timing-function: cubic-bezier(.3, .7, .2, 1); }
+::view-transition-old(played-play), ::view-transition-new(played-play) { height: 100%; }
+::view-transition-old(played-bar), ::view-transition-new(played-bar) { height: 100%; object-fit: fill; }
 
 /* The take being recorded. From a bar (--open: 0) to the whole Record view (1), its clock, its wave and Stop are the same ones, that move and grow: they end up
    where that view has its own (#stage). Each is lerped, from the bar's to the view's. */
@@ -174,6 +181,7 @@ progress:not([value])::-webkit-progress-bar { background: none; }
 #red { --open: 0; --tall: min(var(--clock), var(--room) * .5); --deep: min(64px, var(--room) * .22); overflow: hidden; background: var(--hot); color: var(--ink);
        height: calc(var(--foot) + var(--open) * (100vh - 50px - var(--foot))); }
 #red.open { --open: 1; }
+#red.open:not(.up) { transform: none; opacity: 0; }  /* the whole view turns red, and back: it doesn't slide */
 #red > * { position: absolute; margin: 0; }
 #red button { border: 0; color: var(--ink); }
 #red :focus-visible { outline-color: var(--ink); }
@@ -189,7 +197,7 @@ progress:not([value])::-webkit-progress-bar { background: none; }
                  border-radius: calc(8px + var(--open) * 6px); background: var(--ink); color: #ffe9e4; font: 800 calc(20px + var(--open) * 38px)/1 var(--heavy); letter-spacing: -.035em; }
 #red #red-stop:hover { background: #000; }
 #red-mic, #red-shrink { opacity: calc((var(--open) - .7) / .3); }
-#red-mic { left: var(--left); top: calc(210px + var(--room)); font-weight: 600; }
+#red-mic { left: var(--left); top: calc(212px + var(--room)); font-weight: 600; }
 #red.loud #red-mic { font-size: 0; }
 #red.loud #red-mic::after { content: "Too loud: turn the microphone down or move back"; font-size: 15px; }
 #red #red-shrink { right: calc(var(--right) - 12px); top: 22px; width: 44px; height: 44px; }

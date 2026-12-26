@@ -3,6 +3,9 @@ package io.github.lafarguem.zong.ui
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.activity.compose.BackHandler
@@ -29,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import io.github.lafarguem.zong.Zong
 import io.github.lafarguem.zong.library.Filed
 import io.github.lafarguem.zong.library.Kind
+import io.github.lafarguem.zong.sound.Hearing
+import io.github.lafarguem.zong.sound.Replaying
 import kotlinx.coroutines.launch
 import android.Manifest
 
@@ -78,6 +84,12 @@ enum class Within { Code, Licenses }
     var adjusting by mutableStateOf<Adjusting?>(null)  // …one of them, in a drawer
     var take by mutableStateOf<Shown?>(null)
     var original by mutableStateOf<Adding?>(null)
+
+    private val first = mutableMapOf<Shown, Shown>()
+
+    /** Filed, a take is another one to show, but it's still the same: so is its drawer. */
+    fun became(one: Shown, now: Shown) { first[now] = same(one) }
+    fun same(one: Shown) = first[one] ?: one
 }
 
 val ICONS = 64.dp  // how tall the row of icons is
@@ -94,7 +106,9 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
     val recording = app.recorder.now
     val full = recording != null && !app.singing.recording  // a take sung along to stays a strip: the melody is its screen
 
-    LaunchedEffect(recording) { if (full) open.animateTo(1f, quick()) else open.snapTo(0f) }
+    LaunchedEffect(recording) {
+        if (full) { places.take = null; open.animateTo(1f, quick()) } else open.snapTo(0f)
+    }
     fun shrink() {
         if (places.tab == Tab.Record) places.tab = Tab.Library
         scope.launch { open.animateTo(0f, quick()) }
@@ -150,18 +164,20 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
         BackHandler(places.tab != Tab.Record && !(places.tab == Tab.Library && (places.song != null || places.replaying != null)) && !(places.tab == Tab.Settings && places.within != null)) {
             if (recording != null && places.tab == Tab.Library) showRecording() else places.tab = Tab.Record
         }
-        val below = under + ICONS + if (recording != null) STRIP else mini
+        // What goes on is right over the icons, and a drawer comes over it: there's only one thing there at a time.
+        val below = under + ICONS
+        if (recording != null) Red(recording, open, full, below, app.microphone, onOpen = ::showRecording, onShrink = ::shrink, onShrinking = { if (places.tab == Tab.Record) places.tab = Tab.Library }, onStop = app.singing::finish)
+        if (aside && played is Replaying) MiniPlayer(played, Modifier.align(Alignment.BottomCenter).padding(bottom = below).offset { IntOffset(0, (STRIP - mini).roundToPx()) }
+            .draggable(rememberDraggableState {}, Orientation.Vertical, onDragStopped = { speed -> if (speed < 0) places.open(played) })) { places.open(played) }
         places.original?.let { OriginalDrawer(app, may, places, it, below) }
         if (places.sound) SoundDrawer(app, places, below)
         places.adjusting?.let { AdjustingDrawer(app, places, it, below) }
-        places.take?.let { TakeDrawer(app, places, it, below) }
+        for (take in listOfNotNull((played as? Hearing)?.key as? Shown, places.take).distinctBy(places::same)) key(places.same(take)) { TakeDrawer(app, places, take, below) }
         app.recorder.failed?.let { Notice("The take couldn't be recorded", it, below) { app.recorder.failed = null } }
         may.refused?.let {
             val (title, why) = if (it == Manifest.permission.CAMERA) "Zong can't use the camera" to "It needs it to scan the code on your Mac." else "Zong can't hear you" to "It needs the microphone to record you, to tune and to follow you as you sing."
             Notice(title, "$why You can allow it in Android's settings.", below, "Open settings", may::settings) { may.refused = null }
         }
-        if (recording != null) Red(recording, open, full, under + ICONS, app.microphone, onOpen = ::showRecording, onShrink = ::shrink, onShrinking = { if (places.tab == Tab.Record) places.tab = Tab.Library }, onStop = app.singing::finish)
-        if (aside && played != null) MiniPlayer(played, Modifier.align(Alignment.BottomCenter).padding(bottom = under + ICONS).offset { IntOffset(0, (STRIP - mini).roundToPx()) }) { places.open(app, played) }
         Row(Modifier.align(Alignment.BottomCenter).offset { IntOffset(0, ((under + ICONS).toPx() * (open.value * 5).coerceAtMost(1f)).toInt()) }
             .fillMaxWidth().height(under + ICONS).shadeAbove(colors.shade).background(colors.front).mark(places.tab, recording != null).padding(bottom = under), Arrangement.SpaceEvenly) {
             for (tab in Tab.entries) {

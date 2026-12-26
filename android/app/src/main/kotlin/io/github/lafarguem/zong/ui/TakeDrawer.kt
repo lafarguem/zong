@@ -50,14 +50,13 @@ import kotlinx.coroutines.withContext
 import uniffi.zong_core.outline
 import java.io.File
 
-/** A take, in a drawer. */
+/** A take, in a drawer. While it's the one played, all of it that's left when it's closed is its strip, over the icons, until that's closed too: they're one
+ * thing. Another take's drawer comes over it, as over the one being recorded. */
 @Composable fun TakeDrawer(app: Zong, places: Places, shown: Shown, below: Dp) {
     val filed = (shown as? Shown.Filed)?.let { (song, file) -> app.songs[song]?.takes?.find { it.file == file } }
     val here = (shown as? Shown.Here)?.let { app.takes[it.id] }
     var was by remember { mutableStateOf(filed to here) }  // it stays in the drawer as that closes, once it's deleted
     if (filed != null || here != null) was = filed to here
-    val moved = was.second?.takeIf { filed == null && here == null && it.state == State.Filed }  // to the library, from here
-        ?.let { take -> app.songs[take.song.orEmpty()]?.takes?.find { it.here?.id == take.id || it.recorded == stamp(take.started) } }
     val (one, other) = was
     val under = if (one != null) "Take ${one.number}" else other?.let { time(it.started) }.orEmpty()
     val listening = remember(shown) {  // the one playing already, if it's this take
@@ -65,13 +64,20 @@ import java.io.File
             if (one != null) app.songs.audio(one, app.sync.mac) else app.takes.file(other!!)
         }
     }
+    val moved = (shown as? Shown.Here)?.takeIf { here == null }?.let { (id) ->  // to the library, from here
+        app.songs.all.firstNotNullOfOrNull { song -> song.takes.find { it.here?.id == id || it.recorded == listening.started?.let(::stamp) } }
+    }
+    val played = app.background.played === listening
     LaunchedEffect(moved) {
         if (moved == null) return@LaunchedEffect
         val now = Shown.Filed(moved.song, moved.file)
-        if (listening.playing) listening.became(now, moved.song, "Take ${moved.number}")
-        places.take = now
+        places.became(shown, now)
+        if (played) listening.became(now, moved.song, "Take ${moved.number}")
+        if (places.take == shown) places.take = now
     }
-    Drawer(below, filed != null || here != null || moved != null, { places.take = null }, {
+    val there = filed != null || here != null || moved != null
+    val open = { if (there) places.take = shown else listening.close() }  // it's been deleted
+    Drawer(below, there && places.take == shown, { if (places.take == shown) places.take = null }, strip = if (played) { { MiniPlayer(listening, onOpen = open) } } else null, onOpened = open, foot = {
         key(shown) {
             Listening(app, listening, (shown as? Shown.Here)?.let { app.takes[it.id] }?.let(app.takes::file), Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 14.dp))
         }

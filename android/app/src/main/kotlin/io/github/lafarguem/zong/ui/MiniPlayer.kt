@@ -28,8 +28,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.lafarguem.zong.Zong
-import io.github.lafarguem.zong.library.stamp
 import io.github.lafarguem.zong.sound.Hearing
 import io.github.lafarguem.zong.sound.Played
 import io.github.lafarguem.zong.sound.Replaying
@@ -45,28 +43,18 @@ fun Places.shows(played: Played) = when (played) {
 /** Whether what's played is in the bar at the bottom: it's there, playing or not, whenever it isn't on the screen, until it's closed. */
 fun Places.aside(played: Played?) = played != null && !shows(played)
 
-/** Opens what's played again. */
-fun Places.open(app: Zong, played: Played) {
-    if (played is Replaying) {
-        val one = played.take ?: return played.close()
-        take = null
-        singing = false
-        tab = Tab.Library
-        song = one.song
-        replaying = one
-    } else if (played is Hearing) {
-        val key = played.key
-        val here = (key as? Shown.Here)?.takeIf { app.takes[it.id] == null }  // it was filed meanwhile, and is the Mac's now
-        if (here != null) {
-            val filed = app.songs.all.flatMap { it.takes }.find { it.here?.id == here.id || it.recorded == played.started?.let(::stamp) } ?: return played.close()
-            played.became(Shown.Filed(filed.song, filed.file), filed.song, "Take ${filed.number}")
-        } else if (key is Shown.Filed && app.songs[key.song]?.takes?.none { it.file == key.file } != false) return played.close()  // it's been deleted
-        take = played.key as Shown
-    }
+/** Opens the take replayed again. */
+fun Places.open(played: Replaying) {
+    val one = played.take ?: return played.close()
+    take = null
+    singing = false
+    tab = Tab.Library
+    song = one.song
+    replaying = one
 }
 
-/** A take that goes on playing while you're elsewhere in the app, over the icons. Tapped, it opens again. */
-@Composable fun MiniPlayer(played: Played, modifier: Modifier, onOpen: () -> Unit) {
+/** A take that goes on playing while you're elsewhere in the app, over the icons: the strip of its drawer, or of the page it's replayed on. Tapped, it opens again. */
+@Composable fun MiniPlayer(played: Played, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     var now by remember(played) { mutableDoubleStateOf(played.now) }
     LaunchedEffect(played, played.playing) { do { withFrameNanos {}; now = played.now; delay(200) } while (played.playing) }
     val (line, hot) = colors.line to colors.hot

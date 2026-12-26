@@ -60,9 +60,30 @@ setInterval(showMini, 250);
 {
   const [press, open] = $("mini").children, close = closeButton(silence);
   press.onclick = () => aloud.toggle();
-  open.onclick = () => aloud.open();
+  open.onclick = openAloud;
   close.setAttribute("aria-label", "Stop playing");
   $("mini").append(miniAt.bar, close);
+}
+
+const LOADING = 400;  // milliseconds its page may take to come
+
+/** Opens the page of what's played, as the bar goes: its play button and its position go to their places there. */
+function openAloud() {
+  if (!document.startViewTransition || still.matches) return aloud.open();
+  const mini = $("mini"), root = document.documentElement;
+  const named = (box, on) => { for (const part of ["play", "bar"]) { const one = box?.querySelector(`.${part}`); if (one) one.style.viewTransitionName = on ? `played-${part}` : ""; } };
+  let there = null;
+  named(mini, true);
+  const moving = document.startViewTransition(async () => {
+    root.classList.add("arriving");  // the page is drawn as it will be: nothing in it slides meanwhile
+    aloud.open();
+    for (const since = performance.now(); aloud && !aloud.shown() && performance.now() - since < LOADING;) await new Promise((then) => { setTimeout(then, 15); });
+    there = aloud?.shown() ? aloud.player?.bar.closest(".listen") : null;
+    named(mini, false);
+    named(there, true);
+  });
+  moving.ready.catch(() => {});  // it's there at once, then
+  moving.finished.finally(() => { root.classList.remove("arriving"); named(mini, false); named(there, false); });
 }
 
 const GONE = "Couldn't play that take. It may have been moved or deleted.";
@@ -150,13 +171,20 @@ function ended() {
   showTaking();
 }
 
-/** The red bar, on any page. In the Record view it's grown to all of it: it's one thing, that gets larger and smaller. */
+/** The red bar, on any page. In the Record view it's grown to all of it: it's one thing, that gets larger and smaller. There, the view turns red as it starts,
+ * and back as it stops; anywhere else, the bar comes up and goes down. */
 function showTaking() {
+  const red = $("red"), open = taking === "alone" && view === "record";
   $("record").disabled = !ready || Boolean(taking);
-  raise($("red"), Boolean(taking));
-  if (!taking) return;  // it goes down as large as it was
-  const open = taking === "alone" && view === "record";
-  $("red").classList.toggle("open", open);
+  if (taking && !red.classList.contains("up")) {  // it starts as large as it will be
+    red.style.transition = "none";
+    red.classList.toggle("open", open);
+    red.getBoundingClientRect();
+    red.style.transition = "";
+  }
+  raise(red, Boolean(taking));
+  if (!taking) return;  // it goes as large as it was
+  red.classList.toggle("open", open);
   $("red-open").inert = open;
   $("red-shrink").inert = !open;
   $("red-mic").textContent = taking === "alone" ? microphone().used : "";
