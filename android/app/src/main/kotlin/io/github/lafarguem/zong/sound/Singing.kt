@@ -49,6 +49,7 @@ class Singing(private val app: Application, private val microphone: Microphone, 
     var failed by mutableStateOf(false); private set
     var playing by mutableStateOf(false); private set
     var recording by mutableStateOf(false); private set
+    var starting: () -> Unit = {}  // before a song is opened
     var band by mutableStateOf(settings.getFloat("band", 0.8f)); private set
     var voice by mutableStateOf(settings.getFloat("voice", 0.5f)); private set
     var shift by mutableIntStateOf(0); private set  // ms: how much later than the system says the headphones are heard
@@ -61,6 +62,7 @@ class Singing(private val app: Application, private val microphone: Microphone, 
 
     fun open(title: String) {
         if (recording) return
+        starting()
         close()
         this.title = title
         scope.launch(Dispatchers.IO) { tracker.load() }  // the song needn't wait for it

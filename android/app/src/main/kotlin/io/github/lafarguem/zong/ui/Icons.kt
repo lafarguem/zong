@@ -33,6 +33,7 @@ object Icons {
     val Play = Drawing("M7 4.5l12 7.5l-12 7.5z")
     val Bin = Drawing("M4 6.5h16M9 6.5v-3h6v3M6 6.5l1 14h10l1 -14M10 10.5v6M14 10.5v6", 2f)
     val Settings = Drawing("M3.5 7.5h8M17.5 7.5h3M3.5 16.5h3M12.5 16.5h8M11.5 7.5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M6.5 16.5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", 2.2f)
+    val Close = Drawing("M6 6l12 12M18 6l-12 12", 2.2f)
     val Pause = Drawing("M8 5v14M16 5v14", 4f)
 }
 

@@ -1,5 +1,14 @@
 package io.github.lafarguem.zong.ui
 
+import android.os.SystemClock
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.abs
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.selected
@@ -72,6 +81,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
+import kotlinx.coroutines.delay
 
 val EDGE = 24.dp  // from the sides of the screen to what's on it
 val CLEAR = 64.dp  // the top of the screen, where a finger may not be felt: what's on a page starts under it
@@ -122,6 +132,68 @@ fun Modifier.adjustable(name: String, at: Float, to: (Float) -> Unit) = semantic
         Text(text, Type.strong, if (enabled) color else colors.dim, Modifier.drawBehind {
             drawRect(line, Offset(0f, size.height + 3.dp.toPx()), Size(size.width, 1.5.dp.toPx()))
         })
+    }
+}
+
+/** What's asked again before it's done, one at a time: a touch `elsewhere` takes it back. */
+class Asked {
+    var of by mutableStateOf<Any?>(null)
+    var where: () -> Rect = { Rect.Zero }
+
+    fun touched(at: Offset) { if (of != null && !where().contains(at)) of = null }
+}
+
+val LocalAsked = staticCompositionLocalOf { Asked() }
+
+/** `asked`: whether it was tapped once. `placed` goes on what's tapped. */
+class Twice(val asked: Boolean, val placed: Modifier, val tap: () -> Unit)
+
+/** For what can't be taken back: it's done on the second tap. A double tap is one, and it's as it was once anything else is touched, or after a moment. */
+@Composable fun twice(act: () -> Unit): Twice {
+    val sure = LocalAsked.current
+    val me = remember { Any() }
+    val place = remember { mutableStateOf(Rect.Zero) }
+    var since by remember { mutableLongStateOf(0L) }
+    val asked = sure.of === me
+    LaunchedEffect(asked) { if (asked) { delay(5000); if (sure.of === me) sure.of = null } }
+    DisposableEffect(me) { onDispose { if (sure.of === me) sure.of = null } }
+    return Twice(asked, Modifier.onGloballyPositioned { place.value = it.boundsInRoot() }) {
+        if (!asked) { since = SystemClock.uptimeMillis(); sure.where = { place.value }; sure.of = me }
+        else if (SystemClock.uptimeMillis() - since > 500) { sure.of = null; act() }
+    }
+}
+
+/** What deletes or removes something: every one of them is one of these. It's red, and tapped twice: it asks the first time. `icon`: shown instead of its name
+ * until then. */
+@Composable fun Destroy(name: String, twice: Twice, icon: Drawing? = null) {
+    if (icon == null) Link(if (twice.asked) "$name?" else name, twice.placed, colors.far, onClick = twice.tap)
+    else Box(twice.placed.height(56.dp).widthIn(min = 46.dp).tap(onClick = twice.tap).semantics { contentDescription = name }, Alignment.Center) {
+        if (twice.asked) Text("$name?", Type.strong, colors.far, Modifier.padding(horizontal = 11.dp)) else Icon(icon, colors.far, 24.dp)
+    }
+}
+
+/** The same, for a take or an original, at the top of its drawer. */
+@Composable fun Delete(delete: () -> Unit) = Destroy("Delete", twice(delete), Icons.Bin)
+
+/** A drawing to tap: `name` says what it does to who can't see it. */
+@Composable fun IconButton(icon: Drawing, name: String, modifier: Modifier = Modifier, color: Color = colors.fg, size: Dp = 24.dp, onClick: () -> Unit) =
+    Box(modifier.size(44.dp).tap(onClick = onClick).semantics { contentDescription = name }, Alignment.Center) { Icon(icon, color, size) }
+
+/** On a page whose song or take couldn't be opened: `what` it is, `why` if that's known, and to try again. */
+@Composable fun ColumnScope.CouldntOpen(what: String, why: String? = null, onAgain: () -> Unit) {
+    Column(Modifier.weight(1f).fillMaxWidth().padding(EDGE), Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+        Text("Couldn't open the $what.", Type.title, colors.dim)
+        if (why != null) Text(why, Type.body, colors.dim)
+    }
+    Slab("Try again", Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 12.dp), onClick = onAgain)
+}
+
+/** One of the things that are set, on a line: its name, what it is, and what can be done about it. `wrong`: it isn't as it should be. */
+@Composable fun Setting(name: String, value: String, wrong: Boolean = false, action: @Composable () -> Unit = {}) {
+    val line = colors.line
+    Row(Modifier.fillMaxWidth().drawBehind { drawRect(line, Offset(0f, size.height - 1), Size(size.width, 1f)) }.heightIn(min = 72.dp).padding(vertical = 14.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(name, Type.strong); Text(value, Type.small, if (wrong) colors.far else colors.dim, lines = 2) }
+        action()
     }
 }
 

@@ -1,6 +1,5 @@
 package io.github.lafarguem.zong.ui
 
-import androidx.compose.foundation.layout.heightIn
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +48,6 @@ import java.io.IOException
 import kotlin.math.roundToInt
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
-import kotlinx.coroutines.delay
 
 @Composable fun SettingsPages(app: Zong, may: May, places: Places) {
     BackHandler(places.within != null) { places.within = null }
@@ -64,11 +62,11 @@ enum class Adjusting(val title: String) { Ratings("Ratings"), Token("Genius toke
 
 @Composable private fun SettingsPage(app: Zong, may: May, places: Places) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = EDGE)) {
     val sync = app.sync
-    var leaving by remember { mutableStateOf(false) }  // the Mac: it's asked again
-    LaunchedEffect(leaving) { if (leaving) { delay(6000); leaving = false } }
+    val leaving = twice { sync.unpair() }
+    val removing = twice { app.shared.change(null as String?); sync.soon() }
     Text("Settings", Type.page, modifier = Modifier.padding(top = 9.dp, bottom = 16.dp))  // as high as the Library's
     Setting("Your Mac", when {
-        leaving -> "Its songs and recordings go from this phone. Takes it hasn't sorted yet stay."
+        leaving.asked -> "Its songs and recordings go from this phone. Takes it hasn't sorted yet stay."
         sync.link == null -> "Not paired"
         sync.refused -> "It doesn't know this phone anymore"
         sync.asked == Sync.Asked.Going -> "Syncing…"
@@ -77,21 +75,21 @@ enum class Adjusting(val title: String) { Ratings("Ratings"), Token("Genius toke
         sync.there -> "Connected"
         sync.synced > 0 -> "Synced ${DateUtils.getRelativeTimeSpanString(sync.synced, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}"
         else -> "Out of reach"
-    }, { if (sync.link == null || sync.refused) Link("Pair") { may.seeing { places.within = Within.Code } } else Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (!leaving) Link("Sync", enabled = sync.asked != Sync.Asked.Going, onClick = sync::now)
-        Link(if (leaving) "Unpair?" else "Unpair", color = if (leaving) colors.far else colors.fg) { if (leaving) sync.unpair(); leaving = !leaving }
-    } })
+    }) { if (sync.link == null || sync.refused) Link("Pair") { may.seeing { places.within = Within.Code } } else Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (!leaving.asked) Link("Sync", enabled = sync.asked != Sync.Asked.Going, onClick = sync::now)
+        Destroy("Unpair", leaving)
+    } }
     val weight = app.shared.marks.pitchWeightPercent
-    Setting("Ratings", if (app.shared.refused) "Your Mac couldn't use what you changed, and kept its own" else "Pitch ${figure(weight)}%, timing ${figure(100 - weight)}%", { Link("Adjust") { places.adjusting = Adjusting.Ratings } })
-    Setting("Genius token", if (app.shared.token == null) "Not set" else "Saved", {
+    Setting("Ratings", if (app.shared.refused) "Your Mac couldn't use what you changed, and kept its own" else "Pitch ${figure(weight)}%, timing ${figure(100 - weight)}%") { Link("Adjust") { places.adjusting = Adjusting.Ratings } }
+    Setting("Genius token", if (app.shared.token == null) "Not set" else "Saved") {
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            if (app.shared.token != null) Link("Remove") { app.shared.change(null as String?); sync.soon() }
             Link(if (app.shared.token == null) "Add" else "Replace") { places.adjusting = Adjusting.Token }
+            if (app.shared.token != null) Destroy("Remove", removing)
         }
-    })
+    }
     val bytes by produceState(0L, app.songs.all, app.models.got) { value = withContext(Dispatchers.IO) { app.songs.bytes + app.models.bytes } }
     Setting("Storage", if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${bytes / 1_000_000} MB")
-    Setting("Licenses", "Zong and what it's made with", { Link("Read") { places.within = Within.Licenses } })
+    Setting("Licenses", "Zong and what it's made with") { Link("Read") { places.within = Within.Licenses } }
 }
 
 /** The licenses of what the app includes (packaging/licenses.py). */
@@ -106,14 +104,6 @@ enum class Adjusting(val title: String) { Ratings("Ratings"), Token("Genius toke
             if (part.trim().startsWith("== ")) Text(name, Type.strong, modifier = Modifier.padding(top = 28.dp, bottom = 8.dp))
             else Text(part.trimEnd(), Type.small, colors.dim, Modifier.padding(bottom = 10.dp))
         }
-    }
-}
-
-@Composable private fun Setting(name: String, value: String, action: @Composable () -> Unit = {}) {
-    val line = colors.line
-    Row(Modifier.fillMaxWidth().drawBehind { drawRect(line, Offset(0f, size.height - 1), Size(size.width, 1f)) }.heightIn(min = 72.dp).padding(vertical = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text(name, Type.strong); Text(value, Type.small, colors.dim) }
-        action()
     }
 }
 

@@ -14,7 +14,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -59,28 +58,24 @@ import java.io.File
     if (filed != null || here != null) was = filed to here
     val moved = was.second?.takeIf { filed == null && here == null && it.state == State.Filed }  // to the library, from here
         ?.let { take -> app.songs[take.song.orEmpty()]?.takes?.find { it.here?.id == take.id || it.recorded == stamp(take.started) } }
-    LaunchedEffect(moved) { if (moved != null) places.take = Shown.Filed(moved.song, moved.file) }
     val (one, other) = was
     val under = if (one != null) "Take ${one.number}" else other?.let { time(it.started) }.orEmpty()
-    val listening = remember(shown) {
-        Hearing(app.background, app.scope, one?.song ?: other?.song ?: "Unsorted", under) {
+    val listening = remember(shown) {  // the one playing already, if it's this take
+        (app.background.played as? Hearing)?.takeIf { it.key == shown } ?: Hearing(app.background, app.scope, shown, one?.song ?: other?.song ?: "Unsorted", under, other?.started) {
             if (one != null) app.songs.audio(one, app.sync.mac) else app.takes.file(other!!)
         }
+    }
+    LaunchedEffect(moved) {
+        if (moved == null) return@LaunchedEffect
+        val now = Shown.Filed(moved.song, moved.file)
+        if (listening.playing) listening.became(now, moved.song, "Take ${moved.number}")
+        places.take = now
     }
     Drawer(below, filed != null || here != null || moved != null, { places.take = null }, {
         key(shown) {
             Listening(app, listening, (shown as? Shown.Here)?.let { app.takes[it.id] }?.let(app.takes::file), Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 14.dp))
         }
-    }) { if (one != null) FiledTake(app, places, one, listening) else if (other != null) HereTake(app, other) }
-}
-
-/** Deletes a take or an original, if it's tapped again within a moment. */
-@Composable fun Delete(delete: () -> Unit) {
-    var sure by remember { mutableStateOf(false) }
-    LaunchedEffect(sure) { if (sure) { delay(4000); sure = false } }
-    Box(Modifier.height(56.dp).widthIn(min = 46.dp).tap { if (sure) delete() else sure = true }.semantics { contentDescription = "Delete" }, Alignment.Center) {
-        if (sure) Text("Delete?", Type.strong, colors.far, Modifier.padding(horizontal = 11.dp)) else Icon(Icons.Bin, colors.fg, 24.dp)
-    }
+    }) { if (one != null) FiledTake(app, places, one, listening) else if (other != null) HereTake(app, other, listening) }
 }
 
 /** Which take or original it is, and `delete` at the end of the line. */
@@ -106,11 +101,12 @@ import java.io.File
 }
 
 @Composable private fun FiledTake(app: Zong, places: Places, take: Filed, listening: Hearing) = Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
-    Heading(take.song, "Take ${take.number} · ${day(take.recorded)}${if (take.sungAlong) " · sung along" else ""}") { Delete { app.sync.delete(take) } }
+    Heading(take.song, "Take ${take.number} · ${day(take.recorded)}${if (take.sungAlong) " · sung along" else ""}") { Delete { listening.close(); app.sync.delete(take) } }
     Scores(take.rated)
     Lines("Furthest from the melody", take.rated.furthest, app.recorder.now == null, listening::playFrom)
     Lines("Closest to the melody", take.rated.closest, app.recorder.now == null, listening::playFrom)
     if (app.songs[take.song]?.canSing == true) Slab("Replay over the melody", Modifier.fillMaxWidth(), colors.front, app.recorder.now == null) {
+        listening.close()
         places.take = null
         places.tab = Tab.Library
         places.replaying = take
@@ -134,7 +130,7 @@ import java.io.File
 }
 
 /** A take that's still here: waiting to be sorted, being sorted, or asking which song it is. */
-@Composable private fun HereTake(app: Zong, take: Take) {
+@Composable private fun HereTake(app: Zong, take: Take, listening: Hearing) {
     var name by remember { mutableStateOf("") }
     Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(16.dp)) {
         Heading(when (take.state) {
@@ -144,7 +140,7 @@ import java.io.File
             State.Filing -> if (take.song == null) "Sorting…" else "Rating…"
             else -> take.song ?: "Waiting"
         }, "${time(take.started)}${if (take.sungAlong) " · sung along" else ""}") {
-            Delete { app.sync.delete(take) }
+            Delete { listening.close(); app.sync.delete(take) }
         }
         take.rated?.let { Scores(it) }
         if (take.macId == null && take.state in setOf(State.Kept, State.Filing) && !app.models.ready) Models(app)
@@ -188,8 +184,7 @@ private fun sungAt(line: Line): Float {
         val from = listening.file ?: here ?: return@produceState
         value = withContext(Dispatchers.IO) { if (from.extension == "wav") runCatching { outline(from.path, 46u) }.getOrNull() else null }
     }
-    DisposableEffect(listening) { onDispose(listening::close) }
-    LaunchedEffect(busy) { if (busy) listening.pause() }
+    DisposableEffect(listening) { onDispose { if (app.background.played !== listening) listening.close() } }
     LaunchedEffect(listening.playing) { while (listening.playing) { withFrameNanos {}; listening.look(); delay(50) } }  // no frame comes while the app isn't seen
     val (dim, hot, line) = Triple(colors.dim, colors.hot, colors.line)
     Row(modifier, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {

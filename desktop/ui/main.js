@@ -6,9 +6,6 @@ const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
 let ready = false;
-let recording = false;  // a take, from the Record view
-let singingTake = false;  // or one of the song sung along to (views.js)
-const taking = () => recording || singingTake;
 let settingUp = false;  // you said to install everything: the models are downloaded without asking again
 let kinds = [];  // of files that hold recordings
 let filed = 0;  // how many of the takes shown are
@@ -93,82 +90,55 @@ function segments(label, options, now, pick, name = "segments") {
   return row;
 }
 
-/** One that's pressed twice, for what can't be taken back at once: `sure` is what it says the second time. A double click is one
- * press, and it's as it was after a moment. */
-function twice(text, sure, act) {
+/** The one thing to do. */
+function main(text, pressed) {
+  const made = button(text, pressed);
+  made.className = "main";
+  return made;
+}
+
+/** Goes back to `text`, from the top left of a page. */
+function backTo(text, pressed) {
+  const made = button(text, pressed);
+  made.classList.add("back");
+  return made;
+}
+
+/** What deletes or removes something: every one of them is made here. It's red, and pressed twice, as it can't be taken back: it asks the first time. A double
+ * click is one press, and it's as it was once anything else is pressed, or after a moment. */
+function destroys(text, act, sure = `${text}?`) {
   let since = 0, calming = 0;
   const made = button(text, () => {
     if (since) return performance.now() - since > 500 ? act() : undefined;
     since = performance.now();
     made.textContent = sure;
     calming = setTimeout(calm, 5000);
+    document.addEventListener("pointerdown", elsewhere, true);
   });
-  const calm = () => { clearTimeout(calming); since = 0; made.textContent = text; };
+  const calm = () => { clearTimeout(calming); document.removeEventListener("pointerdown", elsewhere, true); since = 0; made.textContent = text; };
+  const elsewhere = (event) => { if (!made.contains(event.target)) calm(); };
   made.classList.add("destroys");
   return made;
 }
 
-const SKIP = 5;  // seconds the arrows go back or on
-let playedLast = null;  // what Space and the arrows are for: the last one played, for as long as it's on the page
-
-const GONE = "Couldn't play that take. It may have been moved or deleted.";
-
-/** What plays a recording, and shows where it is in it. `box` holds its play button, and shows whether it's playing. */
-function playback(path, box, name, seconds) {
-  const player = make("audio"), bar = make("div", undefined, "bar"), at = make("input"), now = make("span", "0:00");
-  const all = make("span", seconds ? clock(seconds) : "", "dim"), press = box.querySelector(".play");
+/** The position in what's played, to see and to change: `show` where it is and how long that is, and it says where it's `moved` to. */
+function position(name, moved) {
+  const bar = make("div", undefined, "bar"), at = make("input"), now = make("span", "0:00"), all = make("span", "", "dim");
   Object.assign(at, { type: "range", min: 0, max: 1, step: "any", value: 0 });
-  at.setAttribute("aria-label", `Position in ${name}`);
-  const moved = () => { now.textContent = clock(player.currentTime); at.value = player.currentTime; at.style.setProperty("--at", at.value / at.max); };
-  const playing = () => {
-    box.classList.toggle("playing", !player.paused);
-    press.setAttribute("aria-label", `${player.paused ? "Play" : "Pause"} ${name}`);
-  };
-  player.onloadedmetadata = () => {
-    at.max = Number.isFinite(player.duration) ? player.duration : seconds || 1;  // some files don't say
-    all.textContent = clock(at.max);
-    moved();
-  };
-  player.ontimeupdate = moved;
-  at.oninput = () => { player.currentTime = at.value; moved(); };
-  const skip = (by) => { player.currentTime = Math.min(at.max, Math.max(0, player.currentTime + by)); moved(); };
-  player.onplay = () => { playing(); playedLast = { bar, press, skip }; for (const other of document.querySelectorAll("audio")) if (other !== player) other.pause(); };
-  player.onpause = playing;
+  at.setAttribute("aria-label", name);
+  at.oninput = () => moved(Number(at.value));
   bar.append(now, at, all);
-  player.preload = "metadata";
-  player.src = window.__TAURI__.core.convertFileSrc(path);
-  playing();
-  return { player, bar };
+  const show = (seconds, length) => {
+    now.textContent = clock(seconds);
+    all.textContent = length ? clock(length) : "";
+    at.max = length || 1;
+    at.value = seconds;
+    at.style.setProperty("--at", at.value / at.max);
+  };
+  return { bar, show };
 }
 
-// Space plays and pauses the recording last played, or that of the take open, and ← and → go back and on in it. What's typed in,
-// the graph's arrows and a button reached with the keyboard keep them for themselves.
-document.addEventListener("keydown", (event) => {
-  const step = { ArrowLeft: -SKIP, ArrowRight: SKIP }[event.key], on = event.target;
-  if (!step && event.key !== " " || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-  const shown = playedLast?.bar.offsetParent && !playedLast.bar.closest("[inert]") ? playedLast : null;
-  if (on.closest("input, textarea, select, .menu, dialog") && !shown?.bar.contains(on)) return;
-  if (step) {
-    if (!shown) return;
-    shown.skip(step);
-  } else {
-    if (on.closest("button, a") && !on.closest(".take.open > button:last-child")) return;
-    const press = shown?.press || (view === "library" && !panel.inert && panel.querySelector(".play"));
-    if (!press) return;
-    if (!event.repeat) press.click();
-  }
-  event.preventDefault();
-});
-
-/** A play button, not yet of anything. */
-function playButton(pressed) {
-  const play = button("", pressed);
-  play.className = "play";
-  return play;
-}
-
-/** Plays a take, unless it would be heard on the one being recorded. */
-const hear = (player) => (taking() ? refuse(BUSY) : player.play().catch(() => { if (player.error) refuse(GONE); }));
+const SKIP = 5;  // seconds the arrows go back or on
 
 /** A button that opens a list to pick from. `options` gives them: what each says, what picking it does, whether it's the
  * one now (undefined where there's no such thing), and what's added to it. */
@@ -235,76 +205,20 @@ function closeButton(pressed) {
   return close;
 }
 
-function showRecording(on) {
-  recording = on;
-  $("record").textContent = on ? "Stop" : "Record";
-  $("sound").classList.toggle("resting", !on);
-  if (!on && !singingTake) { levels.length = 0; showLevel(0); }
-  if (on) { $("note").hidden = true; say(""); }
-  showTaking();
-  showMicrophone();
-  showFront();
-}
-
-/** Whether a take is being recorded: it goes on in any view, with a strip under those but Record to stop it. */
-function showTaking() {
-  const strip = taking() && !(recording && view === "record");
-  $("record").disabled = !ready || singingTake;
-  if ($("strip").hidden === strip) $("strip").hidden = !strip;
-  if (taking()) showLevel();
-}
-
-function beginTaking() {
-  levels.length = 0;
-  for (const playing of document.querySelectorAll("audio")) playing.pause();
-  showLevel(0);
-}
-
-async function stopTaking() {
-  if (!singingTake) return send("stop");
-  await singing.finish();
-  if (view !== "sing") singing.stop();  // it isn't there to go back to
-}
-
-// How long the take being recorded is, and how loud it has been, the latest on the right.
-const levels = [], LOUDEST = 400;
-function showLevel(seconds, db) {
-  if (seconds !== undefined) $("clock").textContent = $("strip-clock").textContent = clock(seconds);
-  if (db !== undefined) levels.push(Math.max(0, Math.min(1, (db + 55) / 50)));
-  if (levels.length > LOUDEST) levels.shift();
-  for (const canvas of [$("wave"), $("strip-wave")]) if (canvas.clientWidth) drawWave(canvas);
-}
-new ResizeObserver(() => showLevel()).observe($("wave"));  // as it comes in sight, too
-function drawWave(canvas) {
-  const wide = canvas.clientWidth, high = canvas.clientHeight, pen = canvas.getContext("2d"), room = Math.floor(wide / 6);
-  const first = Math.max(0, levels.length - room), { color, borderColor } = getComputedStyle(canvas);
-  canvas.width = Math.round(wide * devicePixelRatio);
-  canvas.height = Math.round(high * devicePixelRatio);
-  pen.scale(devicePixelRatio, devicePixelRatio);
-  for (let i = 0; i < room; i++) {
-    const level = levels[first + i], tall = level === undefined ? 3 : Math.max(3, level ** 1.5 * high);
-    pen.fillStyle = level === undefined ? borderColor : color;
-    pen.beginPath();
-    pen.roundRect(i * 6, (high - tall) / 2, 3, tall, 1.5);
-    pen.fill();
-  }
-}
-
 // The microphone takes are recorded with. Singing along and the tuner have their own (views.js).
 let mics = { microphones: [], chosen: null, usual: null }, picking = null;
 const USUAL = "Default microphone";
 
-function showMicrophone(clipping = false) {
+/** What's `shown` of the one chosen, and the one that's `used`: another, while that isn't connected. */
+function microphone() {
   const { microphones, chosen, usual } = mics;
   const here = !chosen || !microphones.length || microphones.some(({ name }) => name.toLowerCase().includes(chosen.toLowerCase()));
-  const shown = !chosen ? usual || USUAL : here ? chosen : `${chosen} (not connected)`;
-  if (recording) {
-    $("mic").replaceChildren(make("span", clipping ? "Too loud: turn the microphone down or move back" : here ? shown : usual || USUAL,
-                                  clipping ? "failed" : "dim"));
-    return;
-  }
+  return { shown: !chosen ? usual || USUAL : here ? chosen : `${chosen} (not connected)`, used: chosen && here ? chosen : usual || USUAL };
+}
+
+function showMicrophone() {
   const pickOne = (name) => () => { mics.chosen = name; send("microphone", { name }); showMicrophone(); showListenings(); };
-  picking = menu(shown, () => [[USUAL, pickOne(null), !mics.chosen, mics.usual],
+  picking = menu(microphone().shown, () => [[USUAL, pickOne(null), !mics.chosen, mics.usual],
     ...mics.microphones.map(({ name, note }) => [name, pickOne(name), name === mics.chosen, note])],
     { label: "Microphone", opened: () => send("microphones") });
   $("mic").replaceChildren(picking);
@@ -326,7 +240,7 @@ function question(take) {
   form.onsubmit = (e) => { e.preventDefault(); if (name.value.trim()) answer({ name: name.value.trim() }); };
   row.append(button("Leave unsorted", () => answer({ unsorted: true })));
   if (take.optional) row.append(button("Skip and don't ask again", () => answer({ skip: true })));
-  else row.append(take.name ? button("Don't add it", () => answer({ delete: true })) : twice("Delete", "Really delete?", () => answer({ delete: true })));
+  else row.append(take.name ? button("Don't add it", () => answer({ delete: true })) : destroys("Delete", () => { unheard(take); answer({ delete: true }); }));
   box.append(list, form, row);
   return box;
 }
@@ -382,24 +296,32 @@ function turnTo(id) {
   $("record-view").scrollTop = 0;
 }
 
+/** It's being deleted. */
+const unheard = (take) => { if (aloud && (aloud.path === take.path || take.id && aloud.id === take.id)) silence(); };
+
 /** Hearing a take, whatever became of it. What plays it stays the same as long as its recording does: it isn't cut off. */
 let listened = null;  // {id, path, player, box}
 function listenTo(take) {
   if (listened?.id === take.id && listened.path === take.path) return listened.box;
   const box = make("div", undefined, "listen");
   box.append(playButton(() => { if (player.paused) hear(player); else player.pause(); }));
-  const { player, bar } = playback(take.path, box, "the take", take.seconds);
-  box.append(bar, player);
+  const { player, bar, path } = playback(take.path, box, "the take", take.seconds, { id: take.id, title: take.result?.song || take.song || take.name || "New take",
+    under: take.result?.take ? `Take ${take.result.take}` : dated(take.started), open: () => { show("record"); turnTo(take.id); } });
+  box.append(bar);
   player.addEventListener("pause", () => setTimeout(showFront, 0));  // what there's to say of it may have waited
-  listened = { id: take.id, path: take.path, player, box };
+  listened = { id: take.id, path, player, box };
   return box;
+}
+
+/** A short take is kept, or not. */
+function keeping(take, then = () => {}) {
+  return [main("Keep", () => { send("keep", { take: take.id }); then(); }), destroys("Delete", () => { unheard(take); send("discard", { take: take.id }); then(); })];
 }
 
 /** A take on a page of its own: hearing it, and what became of it, or what there is to say about it. */
 function shownTake(take) {
   const started = new Date(take.started), result = take.result, row = make("div", undefined, "row wrap");
-  const back = button("Back", () => (sungTo && !taking() ? show("sing", { song: sungTo }) : turnTo(null))), parts = [back];
-  back.classList.add("back");
+  const parts = [backTo("Back", () => (sungTo && !taking ? show("sing", { song: sungTo }) : turnTo(null)))];
   parts.push(make("p", `${take.name ? `${take.name} · ${started.toLocaleDateString()}`
     : dated(take.started)} · ${clock(take.seconds)}`, "dim"));
   if (take.status === "filed") {
@@ -414,11 +336,7 @@ function shownTake(take) {
   } else if (take.status === "question") parts.push(titled("Which song is this?"), listenTo(take), question(take));
   else if (take.status === "short") {
     parts.push(titled("Keep this take?"), listenTo(take));
-    const answer = (what) => () => { send(what, { take: take.id }); goOn(take); }, keep = button("Keep", answer("keep"));
-    keep.className = "main";
-    const drop = button("Delete", answer("discard"));
-    drop.classList.add("destroys");
-    row.append(keep, drop);
+    row.append(...keeping(take, () => goOn(take)));
   } else {
     parts.push(titled(take.song || STATES[take.status] || STATES.waiting), listenTo(take));
     if (take.song) parts.push(make("p", STATES[take.status] || STATES.waiting));
@@ -428,21 +346,17 @@ function shownTake(take) {
   if (!asks(take)) {
     const unfiled = take.status === "kept" || take.status === "failed" && !take.name;
     if (unfiled) {
-      const file = button(take.status === "failed" ? "Try again" : "File it", () => send("keep", { take: take.id }));
-      file.className = "main";
-      row.append(file);
+      row.append(main(take.status === "failed" ? "Try again" : "File it", () => send("keep", { take: take.id })));
     }
-    const again = button("Record again", () => { hush(); if (taking()) refuse(BUSY); else send("record"); });
-    if (!unfiled) again.className = "main";
-    row.append(again);
+    row.append((unfiled ? button : main)("Record again", () => { record(); }));
   }
   const unsorted = take.status === "filed" && !result.take;
   if (take.status === "filed" && result.take) row.append(button("Open the song", () => { show("library"); openSong(result.song); }));
   if (take.status === "filed") {
-    row.append(twice("Delete", "Really delete?", () => send("delete-take", { title: unsorted ? null : result.song, file: take.path.split("/").pop() })));
+    row.append(destroys("Delete", () => { unheard(take); send("delete-take", { title: unsorted ? null : result.song, file: take.path.split("/").pop() }); }));
   } else if (!asks(take)) {
-    const discard = () => send("discard", { take: take.id });
-    row.append(take.name ? button("Don't add it", discard) : twice("Delete", "Really delete?", discard));
+    const discard = () => { unheard(take); send("discard", { take: take.id }); };
+    row.append(take.name ? button("Don't add it", discard) : destroys("Delete", discard));
   }
   return row.children.length ? [...parts, row] : parts;
 }
@@ -450,7 +364,7 @@ function shownTake(take) {
 function showTakes(takes) {
   const known = new Set(session.map((take) => take.id)), fresh = takes.filter((take) => !known.has(take.id));
   const asked = new Set(session.filter(asks).map((take) => take.id)), asking = takes.filter(asks);
-  if (view !== "record" && view !== "sing" && asking.some((take) => !asked.has(take.id))) toast("A take has a question for you, in Record.");
+  if ((view !== "record" || taking) && view !== "sing" && asking.some((take) => !asked.has(take.id))) toast("A take has a question for you, in Record.");
   document.querySelector("#tabs [data-tab=record]").classList.toggle("asking", asking.length > 0);
   session = takes;
   if (recorded && fresh.length) { front = fresh.at(-1).id; recorded = false; }  // the one just recorded: any other is only listed
@@ -460,11 +374,11 @@ function showTakes(takes) {
 
 /** Says what's going on, unless the take shown does. */
 function sayDoing() {
-  if (ready && !recording) say($("front").querySelector(".doing") ? "" : doing);
+  if (ready) say($("front").querySelector(".doing") ? "" : doing);
 }
 
 function showFront() {
-  const take = ready && !recording ? session.find((one) => one.id === front) : undefined, shown = take ? JSON.stringify({ ...take, progress: undefined }) : "";
+  const take = ready ? session.find((one) => one.id === front) : undefined, shown = take ? JSON.stringify({ ...take, progress: undefined }) : "";
   $("stage").hidden = Boolean(take);
   $("front").hidden = !take;
   const playing = take && listened?.id === take.id && listened.path !== take.path && !listened.player.paused;  // its file moved, as it was filed
@@ -474,7 +388,7 @@ function showFront() {
   }
   if (!take) listened = null;
   if (doing) sayDoing();
-  const listed = take || recording ? [] : [...session].reverse().sort((a, b) => asks(b) - asks(a));  // those asking, then the latest
+  const listed = take ? [] : [...session].reverse().sort((a, b) => asks(b) - asks(a));  // those asking, then the latest
   const list = make("div", undefined, "songs small");
   for (const one of listed) {
     const row = button("", () => turnTo(one.id)), result = one.result;
@@ -487,7 +401,8 @@ function showFront() {
     if (one.status === "filing") row.append(progressOf(one));
     list.append(row);
   }
-  $("takes").replaceChildren(...(listed.length ? [make("h2", "New takes"), list] : take || recording ? [] : recentSongs()));
+  $("takes").replaceChildren(...(listed.length ? [make("h2", "New takes"), list] : take ? [] : recentSongs()));
+  settle();
 }
 
 /** The songs sung last, when there are no new takes. */
@@ -496,6 +411,18 @@ function recentSongs() {
   const list = make("div", undefined, "songs small");
   list.append(...recent.map((song) => songRow(song, () => { show("library"); openSong(song.title); })));
   return recent.length ? [make("h2", "Recent songs"), list] : [];
+}
+
+function record() {
+  hush();
+  if (taking) refuse(BUSY); else send("record");
+}
+
+/** Whether it can record. */
+function readied(on) {
+  ready = on;
+  showTaking();
+  showFront();
 }
 
 /** Whether there's something to do before it can record. */
@@ -535,7 +462,6 @@ function download() {
   send("download");
 }
 
-let loudAt = -9, tooLoud = false;  // when it last clipped, in seconds of the take
 const heard = {
   install({ first }) {
     if (!first) return install();  // an update needs it
@@ -546,9 +472,8 @@ const heard = {
   installed() { progress(null); start(); },
   "install-failed"({ why }) { failed(why); },
   models({ names, bytes }) {
-    if (taking()) stopTaking();  // it's kept, to be filed once they're there
-    ready = false;
-    showRecording(false);
+    if (taking) stopTaking();  // it's kept, to be filed once they're there
+    readied(false);
     if (settingUp) { settingUp = false; return download(); }
     say(`One-time download: ${names.join(", ")} (${(bytes / 1e9).toFixed(1)} GB).`);
     offer("Download", download);
@@ -559,17 +484,17 @@ const heard = {
     progress(done);
   },
   ready({ microphone, recordings }) {
-    ready = true;
     kinds = recordings;
     progress(null);
     setup(false);
     say("");
     mics.chosen = microphone;
-    showRecording(recording);
+    showMicrophone();
+    readied(true);
     send("microphones");
     showListenings();
   },
-  setup({ why }) { ready = false; showRecording(false); setup(true); say(why); },
+  setup({ why }) { readied(false); setup(true); say(why); },
   microphones(said) {
     mics = said;
     const list = picking?.querySelector(".list");
@@ -577,17 +502,20 @@ const heard = {
     if (pickingTake && !pickingTake.querySelector(".list").hidden) pickingTake.refill(); else showTakeMic();
   },
   "sung-lost"() { singing.finish(); },
-  recording() { front = null; beginTaking(); showRecording(true); if (view !== "record") show("record"); },
+  recording() { front = null; began("alone"); showFront(); },
   level({ seconds, db }) {
-    if (singingTake) return showLevel(seconds, db);  // it's sung along, and recorded with another microphone
-    if (!recording) return;
-    showLevel(seconds, db);
-    if (db > -1) loudAt = seconds;
-    if ((seconds - loudAt < 2) !== tooLoud) showMicrophone(tooLoud = !tooLoud);
+    if (taking) showLevel(seconds, db);
   },
-  recorded() { loudAt = -9; tooLoud = false; recorded = true; showRecording(false); },
+  recorded() { recorded = true; ended(); },
   takes({ takes }) {
+    const moved = aloud?.player && !aloud.playing() && takes.find((take) => take.id === aloud.id && take.path !== aloud.path);
+    if (moved) {  // its file was, as it was filed
+      const at = aloud.at();
+      aloud.player.src = window.__TAURI__.core.convertFileSrc(aloud.path = moved.path);
+      aloud.player.currentTime = at;
+    }
     showTakes(takes);
+    showComing();
     showSung();
     const now = takes.filter((take) => take.status === "filed").length;
     if (now !== filed && view === "library") openLibrary();
@@ -620,12 +548,14 @@ const heard = {
   stopped({ why, asked }) {
     ready = false;
     singing.stop();
+    silence();
     views[view].leave?.();
     awaitServer();
     about.clear();
     looked.clear();
-    if (asked) { session = []; front = null; showRecording(false); start(); return; }
-    showRecording(false);
+    ended();
+    if (asked) { session = []; front = null; showFront(); start(); return; }
+    showFront();
     say(`Zong stopped unexpectedly.\n${why}`);
     offer("Restart", start);
   },
@@ -635,7 +565,7 @@ const heard = {
 function tell(text, aside) {
   $("note").textContent = text;
   $("note").hidden = false;
-  if (view !== "record") aside(text);
+  if (view !== "record" || taking) aside(text);
 }
 
 // Where Sing, Replay and Tune ask for what they show (views.js): known once Python says so.
@@ -647,8 +577,8 @@ awaitServer();
 const views = {
   record: { open: () => showFront() },
   library: { open: () => openLibrary() },
-  sing: { open: ({ song }) => showSing(song), leave: () => { if (!singingTake) singing.stop(); } },
-  replay: { open: ({ song, take }) => replaying.start(song, take), leave: () => replaying.stop() },
+  sing: { open: ({ song }) => showSing(song), leave: () => { if (taking !== "along") singing.stop(); } },
+  replay: { open: ({ song, take }) => { if (!replaying.has(song, take)) replaying.start(song, take); }, leave: () => { if (aloud !== replayed) replaying.stop(); } },
   tune: { open: () => tuning.start(), leave: () => tuning.stop() },
   phone: { open: () => send("phone") },
   settings: { open: () => send("settings") },
@@ -657,7 +587,7 @@ let view = "record";
 const BUSY = "Stop recording first.";
 
 function show(name, asked = {}) {
-  if (taking() && (name === "replay" || asked.song)) return refuse(BUSY);  // it would be heard on the take
+  if (taking && (name === "replay" || asked.song)) return refuse(BUSY);  // it would be heard on the take
   views[view].leave?.();
   sungTo = null;
   view = name;
@@ -668,9 +598,11 @@ function show(name, asked = {}) {
   }
   underline(tabs, was);
   for (const known of Object.keys(views)) $(`${known}-view`).hidden = known !== name;
-  for (const playing of document.querySelectorAll("audio")) playing.pause();
+  if (name === "sing" || name === "replay" && !replaying.has(asked.song, asked.take)) silence();
+  if (name === "tune") aloud?.pause();  // it would hear it
   views[name].open(asked);
   showTaking();
+  settle();
 }
 
 /** Files recordings you already have: the Record view shows how it goes, and asks which songs they are. */
@@ -698,9 +630,7 @@ async function start() {
 }
 
 underline($("tabs"));
-$("record").onclick = () => { hush(); send(recording ? "stop" : "record"); };
-$("strip-stop").onclick = stopTaking;
-$("strip-open").onclick = () => show(singingTake ? "sing" : "record");
+$("record").onclick = record;
 $("waiting").onclick = () => { $("waiting").hidden = true; send("file-waiting"); };
 window.addEventListener("load", () => {  // the other views' scripts too
   listen("zong", ({ payload }) => heard[payload.event]?.(payload)).then(start);

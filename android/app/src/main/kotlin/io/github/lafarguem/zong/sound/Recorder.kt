@@ -36,6 +36,7 @@ class Recording(val take: Take) {
 /** Records takes, one at a time, whatever's on the screen: a RecordingService keeps the app going meanwhile. */
 class Recorder(private val app: Application, private val microphone: Microphone, private val takes: Takes) {
     var now by mutableStateOf<Recording?>(null); private set
+    var starting: () -> Unit = {}  // before anything's recorded
     var kept: (Take) -> Unit = {}  // told of each take recorded
     var end: () -> Unit = ::stop  // ends a take that can't go on
     var failed by mutableStateOf<String?>(null)  // why the last one couldn't, until it's been read
@@ -45,6 +46,7 @@ class Recorder(private val app: Application, private val microphone: Microphone,
     /** `song`: the one it's sung along to. */
     fun start(song: String? = null) {
         if (now != null) return
+        starting()
         val use = if (song == null) Use.Record else Use.Sing
         val take = try { takes.begin(song, microphone.input(use).name) } catch (error: IOException) { return fail("It couldn't start.", error) }
         val wav = try { Wav.create(takes.file(take).path, RATE.toUInt()) } catch (error: Failed) {

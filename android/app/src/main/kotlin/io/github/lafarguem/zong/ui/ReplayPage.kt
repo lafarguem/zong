@@ -39,9 +39,15 @@ import kotlin.math.abs
     val replay = replaying.replay
     val roll = remember(replay) { replay?.let { Roll(it.tune, it.trace.map(Moment::pitch)) } }
     var now by remember(replay) { mutableDoubleStateOf(replay?.player?.at() ?: 0.0) }
-    fun leave() { places.replaying = null; places.take = Shown.Filed(take.song, take.file) }  // where it was opened from
+    fun leave() {  // where it was opened from, unless it was played: it's in the bar at the bottom then
+        places.replaying = null
+        if (app.background.played !== replaying) places.take = Shown.Filed(take.song, take.file)
+    }
     BackHandler(onBack = ::leave)
-    DisposableEffect(take) { replaying.open(take); onDispose(replaying::close) }
+    DisposableEffect(take) {
+        if (replaying.take != take) replaying.open(take)
+        onDispose { if (app.background.played !== replaying) replaying.close() }
+    }
     val waiting = if (replaying.playing) null else replay?.player?.at()  // where
     if (replay != null) LaunchedEffect(replay, waiting) {
         do { withFrameNanos { now = replay.player.at() } } while (replaying.playing)
@@ -58,11 +64,7 @@ import kotlin.math.abs
         }
         if (replaying.failed) {
             if (app.models.pitch.got < 1f) GettingTracker(app)
-            Column(Modifier.weight(1f).fillMaxWidth().padding(EDGE), Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                Text("Couldn't open the take.", Type.title, colors.dim)
-                if (app.models.pitch.got < 1f) Text("Your Mac prepares it when it's there. Without it, this phone needs pitch tracking.", Type.body, colors.dim)
-            }
-            Slab("Try again", Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 12.dp)) { replaying.open(take) }
+            CouldntOpen("take", if (app.models.pitch.got < 1f) "Your Mac prepares it when it's there. Without it, this phone needs pitch tracking." else null) { replaying.open(take) }
             return@Column
         }
         if (replay != null && roll != null) RollPicture(roll, replay.trace, { now }, Modifier.weight(1f).fillMaxWidth(), replay.by) else RollComing(Modifier.weight(1f).fillMaxWidth())

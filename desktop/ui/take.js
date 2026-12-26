@@ -5,7 +5,7 @@ const panel = $("take-panel"), inside = panel.firstElementChild;
 let held = null;  // the file of the take in the panel: its number changes when one before it is deleted
 let drawnTake = "";  // what the panel shows, to leave it as it is, playing or not, while that's still so
 
-const player = () => panel.querySelector("audio");
+let player = null;  // what plays the take in the panel
 
 function openTake(file) {
   held = file;
@@ -26,16 +26,15 @@ function showTake() {
   panel.parentElement.classList.toggle("open", Boolean(take));
   panel.inert = !take;
   if (!take) {  // it stays as it was while it closes
-    player()?.pause();
     drawnTake = "";
-    return;
+    return settle();  // if it's playing, it goes on in the bar at the bottom
   }
   const replayed = Boolean(opened.original?.replayed), all = JSON.stringify([opened.title, take, replayed]);
   if (all === drawnTake) return;
-  player()?.pause();
   drawnTake = all;
   inside.replaceChildren(...takeShown(opened.title, take, replayed));
   inside.scrollTop = 0;
+  settle();
 }
 
 function takeShown(title, take, replayed) {
@@ -45,11 +44,10 @@ function takeShown(title, take, replayed) {
 
   const listen = make("div", undefined, "listen");
   listen.append(playButton(() => playTake(take.file)));
-  const { player: sound, bar } = playback(take.path, listen, `take ${take.number}`);
-  const row = library.querySelector(`.take[data-file="${CSS.escape(take.file)}"]`);
-  for (const what of ["play", "pause"]) sound.addEventListener(what, () => row?.classList.toggle("playing", !sound.paused));
-  sound.addEventListener("pause", () => setTimeout(catchUp, 0));
-  listen.append(sound, bar);
+  const { player: sound, bar } = playback(take.path, listen, `take ${take.number}`, 0,
+    { title, under: `Take ${take.number}`, song: title, file: take.file, open: () => openTakeOf(title, take.file) });
+  player = sound;
+  listen.append(bar);
 
   const parts = [top, ...scored(take), listen];
   for (const note of take.notes) parts.push(make("p", note, "dim"));
@@ -59,7 +57,8 @@ function takeShown(title, take, replayed) {
   }
   const more = make("div", undefined, "row wrap");
   if (replayed) more.append(button("Replay over the melody", () => show("replay", { song: title, take: take.number })));
-  more.append(twice("Delete", "Really delete?", () => {
+  more.append(destroys("Delete", () => {
+    unheard(take);
     closeTake();
     send("delete-take", { title, file: take.file });
   }));
@@ -91,7 +90,15 @@ function playedFrom(list, sound) {
 /** Plays a take, or pauses it. */
 function playTake(file) {
   if (held !== file) openTake(file);
-  if (player().paused) hear(player()); else player().pause();
+  if (player.paused) hear(player); else player.pause();
+}
+
+/** A take of any song, from anywhere. */
+function openTakeOf(title, file) {
+  show("library");
+  if (wanted !== title) openSong(title);
+  else if (onOriginal) { onOriginal = false; showSong(); }
+  openTake(file);
 }
 
 document.addEventListener("keydown", (event) => {

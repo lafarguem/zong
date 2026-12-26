@@ -67,8 +67,12 @@ class Zong : Application() {
         youtube = YouTube(this, settings)
         preparer = Preparer(this, originals, songs, youtube, listener, shared, scope)
         sorter = Sorter(this, takes, songs, models, listener, shared, preparer, scope)
-        sync = Sync(settings, takes, songs, originals, later, sorter, shared, scope)
-        background = Background(this) { recorder.now != null || singing.playing }  // it would be heard on the take
+        sync = Sync(this, settings, takes, songs, originals, later, sorter, shared, scope)
+        background = Background(this) { recorder.now != null || singing.playing }
+        // What's played stops for what would record it, and pauses for the tuner, that would hear it.
+        recorder.starting = background::stop
+        singing.starting = background::stop
+        tuner.starting = background::pause
         replaying = Replaying(this, songs, models, listener, background) { sync.mac?.takeIf { sync.there } }
         sorter.alone = { !sync.there }
         preparer.changed = { sorter.rate(); sync.soon() }
@@ -77,6 +81,6 @@ class Zong : Application() {
             settings.edit { putInt("shown", SHOWN) }
         }
         recorder.end = singing::finish
-        recorder.kept = { if (sync.there) sync.soon() else sorter.soon() }
+        recorder.kept = { sync.recorded() }
     }
 }

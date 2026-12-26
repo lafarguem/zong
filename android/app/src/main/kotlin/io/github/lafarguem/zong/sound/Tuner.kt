@@ -23,6 +23,7 @@ class Tuner(private val microphone: Microphone, private val settings: SharedPref
     var tuning by mutableStateOf(all.find { it.name == settings.getString("tuning", null) } ?: all[0]); private set
     var only by mutableStateOf<Int?>(null)  // the string picked, if one is
     var reading by mutableStateOf<Tuned?>(null); private set
+    var starting: () -> Unit = {}  // before it listens
     private var listening: AutoCloseable? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -35,6 +36,7 @@ class Tuner(private val microphone: Microphone, private val settings: SharedPref
 
     fun start() {
         if (listening != null) return
+        starting()
         val latest = FloatArray(LISTEN)
         var count = 0
         var unread = 0

@@ -1,8 +1,6 @@
 package io.github.lafarguem.zong.library
 
 import android.app.Application
-import android.app.ForegroundServiceStartNotAllowedException
-import android.content.Intent
 import android.net.ConnectivityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +9,7 @@ import io.github.lafarguem.zong.sound.Listener
 import io.github.lafarguem.zong.sound.Models
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -42,7 +41,7 @@ class Sorter(private val app: Application, private val takes: Takes, private val
     /** Whether what's downloaded is paid for, or counted: mobile data. */
     val metered get() = app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
-    val busy get() = going?.isActive == true
+    var busy by mutableStateOf(false); private set
 
     private fun next() = takes.all.lastOrNull { it.state == State.Kept }.takeIf { alone() }
 
@@ -50,20 +49,22 @@ class Sorter(private val app: Application, private val takes: Takes, private val
         if (busy || next() == null && preparer.next() == null) return
         asks = !models.ready && !agreed && metered
         if (asks) return
-        val service = Intent(app, SortingService::class.java)
-        try { app.startForegroundService(service) } catch (_: ForegroundServiceStartNotAllowedException) { return }  // once the app's opened again
-        going = scope.launch {
+        if (!SortingService.start(app)) return  // once the app's opened again
+        busy = true
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 models.all.map { it.get() }.joinAll()
                 while (models.ready) next()?.let { sort(it) } ?: preparer.next()?.let { prepare(it) } ?: break
-            } finally { app.stopService(service) }
+            } finally { if (going === coroutineContext[Job]) busy = false }
         }
+        going = job
+        job.start()
     }
 
     fun get() { agreed = true; soon() }
 
     /** Stops where it is: the take is sorted another time. */
-    fun stop() { going?.cancel() }
+    fun stop() { busy = false; going?.cancel() }
 
     /** The take is gone, or the original that was to be `title`'s. */
     fun forget(take: Take) = forget(take.id)

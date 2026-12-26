@@ -94,7 +94,7 @@ class Replaying(private val app: Application, private val songs: Songs, private 
         return withContext(Dispatchers.Default) { original.replayed(sung, songs.listened(take)?.heard) }
     }
 
-    fun close() {
+    override fun close() {
         pause()
         background.closed(this)
         opening?.cancel()
@@ -107,7 +107,7 @@ class Replaying(private val app: Application, private val songs: Songs, private 
     override fun play() = play(null)
 
     private fun play(from: Double?) {
-        val player = replay?.player ?: return
+        val player = replay?.player?.takeIf { !background.busy() } ?: return
         player.play(from ?: player.at().takeIf { it < player.seconds - 0.2 } ?: 0.0)
         playing = true
         background.changed(this)

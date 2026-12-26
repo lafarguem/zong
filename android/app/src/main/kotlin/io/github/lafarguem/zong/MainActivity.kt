@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity(), May {
     override fun recording(then: () -> Unit) = having(listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS), then)
     override fun seeing(then: () -> Unit) = having(listOf(Manifest.permission.CAMERA), then)
 
+    override fun telling() { if (pending == null && !can(Manifest.permission.POST_NOTIFICATIONS)) asking.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
+
     private fun having(permissions: List<String>, then: () -> Unit) {
         val missing = permissions.filterNot(::can)
         // Without the notifications, a take is recorded all the same: they're only asked for along with the microphone.

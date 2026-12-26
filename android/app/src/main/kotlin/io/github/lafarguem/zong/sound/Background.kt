@@ -2,15 +2,17 @@ package io.github.lafarguem.zong.sound
 
 import android.app.Application
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Intent
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Bundle
 import android.util.Log
-import io.github.lafarguem.zong.MainActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.lafarguem.zong.R
+import io.github.lafarguem.zong.opens
 
 /** A take that's played. */
 interface Played {
@@ -22,20 +24,21 @@ interface Played {
     fun play()
     fun pause()
     fun go(to: Double)
+    fun close()
 }
 
 /** Goes on playing a take with the phone locked or in another app, as music does: a PlayingService keeps the app going meanwhile, and the phone shows
- * what's played, and takes the headphones' buttons, through its `session`. One is played at a time. */
-class Background(private val app: Application, private val busy: () -> Boolean) {
-    var played: Played? = null; private set  // until it's closed, playing or not
-    private val focus = Focus(app, { played?.pause() }, { played?.pause() })
+ * what's played, and takes the headphones' buttons, through its `session`. One is played at a time, and none while
+ * you're `busy`, recording or singing: it would be heard on the take. */
+class Background(private val app: Application, val busy: () -> Boolean) {
+    var played by mutableStateOf<Played?>(null); private set  // until it's closed, playing or not
+    private val focus = Focus(app, ::pause, ::pause)
     private val notifications = app.getSystemService(NotificationManager::class.java)
     private val service = Intent(app, PlayingService::class.java)
-    val open: PendingIntent = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
     val session = MediaSession(app, "zong").apply {
-        setSessionActivity(open)
+        setSessionActivity(app.opens())
         setCallback(object : MediaSession.Callback() {
-            override fun onPlay() { if (!busy()) played?.play() }
+            override fun onPlay() { played?.play() }
             override fun onPause() { played?.pause() }
             override fun onStop() { played?.pause() }
             override fun onSeekTo(pos: Long) { played?.go(pos / 1000.0) }
@@ -49,12 +52,16 @@ class Background(private val app: Application, private val busy: () -> Boolean) 
 
     private fun skip(seconds: Double) { played?.let { it.go((it.now + seconds).coerceIn(0.0, maxOf(0.0, it.length))) } }
 
+    fun pause() { played?.pause() }
+    fun stop() { played?.close() }
+
     /** It's played from now on, or it's paused: it's shown until it's closed(). */
     fun changed(one: Played) {
         if (one !== played) {
             if (!one.playing) return
-            played?.pause()
+            val before = played
             played = one
+            before?.close()
         }
         if (one.playing) focus.take() else focus.leave()
         tell(one)
@@ -79,6 +86,7 @@ class Background(private val app: Application, private val busy: () -> Boolean) 
         if (one !== played) return
         played = null
         focus.leave()
+        session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_NONE, 0, 0f).build())  // or the headphones' buttons would still come here
         session.isActive = false
         app.stopService(service)
         notifications.cancel(PlayingService.NOTIFICATION)

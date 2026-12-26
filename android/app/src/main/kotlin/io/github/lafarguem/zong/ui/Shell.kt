@@ -1,5 +1,9 @@
 package io.github.lafarguem.zong.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -36,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -75,7 +81,7 @@ enum class Within { Code, Licenses }
 }
 
 val ICONS = 64.dp  // how tall the row of icons is
-val STRIP = 68.dp  // …and the strip over it, while a take is recorded
+val STRIP = 68.dp  // …and the bar over it: the take being recorded, or the one played
 
 /** Quick, without bouncing. */
 fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
@@ -124,9 +130,16 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
         }
     }
 
-    Box(Modifier.fillMaxSize().background(colors.bg)) {
+    val played = app.background.played
+    val aside = places.aside(played)
+    val mini by animateDpAsState(if (aside) STRIP else 0.dp, quick(), label = "mini")
+    val asked = remember { Asked() }
+
+    CompositionLocalProvider(LocalAsked provides asked) { Box(Modifier.fillMaxSize().background(colors.bg).pointerInput(asked) {
+        awaitEachGesture { asked.touched(awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position) }
+    }) {
         Box(Modifier.fillMaxSize().padding(
-            top = maxOf(CLEAR, WindowInsets.statusBars.asPaddingValues().calculateTopPadding()), bottom = under + ICONS + if (recording != null && !(full && places.tab == Tab.Record)) STRIP else 0.dp)) {
+            top = maxOf(CLEAR, WindowInsets.statusBars.asPaddingValues().calculateTopPadding()), bottom = under + ICONS + if (recording != null && !(full && places.tab == Tab.Record)) STRIP else mini)) {
             when (places.tab) {
                 Tab.Record -> RecordPage(app, may, places)
                 Tab.Library -> LibraryPages(app, may, places)
@@ -137,8 +150,8 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
         BackHandler(places.tab != Tab.Record && !(places.tab == Tab.Library && (places.song != null || places.replaying != null)) && !(places.tab == Tab.Settings && places.within != null)) {
             if (recording != null && places.tab == Tab.Library) showRecording() else places.tab = Tab.Record
         }
-        val below = under + ICONS + if (recording != null) STRIP else 0.dp
-        places.original?.let { OriginalDrawer(app, places, it, below) }
+        val below = under + ICONS + if (recording != null) STRIP else mini
+        places.original?.let { OriginalDrawer(app, may, places, it, below) }
         if (places.sound) SoundDrawer(app, places, below)
         places.adjusting?.let { AdjustingDrawer(app, places, it, below) }
         places.take?.let { TakeDrawer(app, places, it, below) }
@@ -148,6 +161,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
             Notice(title, "$why You can allow it in Android's settings.", below, "Open settings", may::settings) { may.refused = null }
         }
         if (recording != null) Red(recording, open, full, under + ICONS, app.microphone, onOpen = ::showRecording, onShrink = ::shrink, onShrinking = { if (places.tab == Tab.Record) places.tab = Tab.Library }, onStop = app.singing::finish)
+        if (aside && played != null) MiniPlayer(played, Modifier.align(Alignment.BottomCenter).padding(bottom = under + ICONS).offset { IntOffset(0, (STRIP - mini).roundToPx()) }) { places.open(app, played) }
         Row(Modifier.align(Alignment.BottomCenter).offset { IntOffset(0, ((under + ICONS).toPx() * (open.value * 5).coerceAtMost(1f)).toInt()) }
             .fillMaxWidth().height(under + ICONS).shadeAbove(colors.shade).background(colors.front).mark(places.tab, recording != null).padding(bottom = under), Arrangement.SpaceEvenly) {
             for (tab in Tab.entries) {
@@ -157,7 +171,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
                 }
             }
         }
-    }
+    } }
 }
 
 /** Goes to `to`, red, with its echoes behind it: they set off together, and the red gets there first. */

@@ -52,7 +52,7 @@ heard.settings = ({ settings, defaults }) => {
   line("Ratings", `Pitch ${share}%, timing ${100 - share}%`, button("Adjust…", () => adjustRatings(settings, defaults)));
 
   const token = line("Genius token", settings.genius_token ? "Saved" : "Not set", button(settings.genius_token ? "Replace…" : "Add…", askToken),
-    ...(settings.genius_token ? [button("Remove", () => saveSettings({ genius_token: null }, token))] : []));
+    ...(settings.genius_token ? [destroys("Remove", () => saveSettings({ genius_token: null }, token))] : []));
   line("Licenses", "Zong and what it's made with", button("Open", () => invoke("open_licenses").catch((why) => refuse(String(why)))));
   settingsView.replaceChildren(titled("Settings"), ...lines);
 };

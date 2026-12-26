@@ -961,6 +961,7 @@ $("forget").addEventListener("click", async () => {  // twice: the take is nowhe
   await forget(unsent[0]);
   if (unsent.length) sendAll(); else { $("actions").hidden = true; say(""); }
 });
+document.addEventListener("pointerdown", ({ target }) => { if (!$("forget").contains(target)) $("forget").textContent = "Delete"; }, true);
 addEventListener("online", () => { if (unsent.length) sendAll(); });
 window.addEventListener("beforeunload", (event) => {
   if (recorder || unsent.some((take) => !take.safe)) { event.preventDefault(); event.returnValue = ""; }  // a take would be lost

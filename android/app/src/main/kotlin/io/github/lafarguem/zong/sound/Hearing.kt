@@ -15,8 +15,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
-/** Plays a recording: `get` gets its file, which may take a moment. */
-@Stable class Hearing(private val background: Background, private val scope: CoroutineScope, override val name: String, override val under: String, private val get: () -> File) : Played {
+/** Plays a recording: `get` gets its file, which may take a moment. `key`: which take it is, `started` when it was, to find it again once it's filed. */
+@Stable class Hearing(private val background: Background, private val scope: CoroutineScope, key: Any, name: String, under: String, val started: Long?, private val get: () -> File) : Played {
+    var key by mutableStateOf(key); private set
+    override var name by mutableStateOf(name); private set
+    override var under by mutableStateOf(under); private set
     override var playing by mutableStateOf(false); private set  // or it will be, once it's opened
     var failed by mutableStateOf<String?>(null); private set  // why
     var at by mutableFloatStateOf(0f); private set  // from 0 to 1
@@ -30,7 +33,7 @@ import java.io.IOException
     override val now: Double get() { look(); return at * length }
 
     override fun play() {
-        if (playing) return
+        if (playing || background.busy()) return
         playing = true
         failed = null
         background.changed(this)
@@ -96,7 +99,15 @@ import java.io.IOException
 
     private fun fail(why: String) { close(); failed = why }
 
-    fun close() {
+    /** The take was filed: it's this one now. */
+    fun became(key: Any, name: String, under: String) {
+        this.key = key
+        this.name = name
+        this.under = under
+        background.tell(this)
+    }
+
+    override fun close() {
         playing = false
         opening?.cancel()
         player?.release()

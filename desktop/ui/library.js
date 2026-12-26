@@ -73,9 +73,7 @@ function whichTake(takes, take) {
 
 function showOpening({ title, takes, rating }) {
   if (kind !== "all") rating = null;  // the list says how the latest rated, of either kind
-  const back = button("All songs", backToSongs);
-  back.classList.add("back");
-  library.replaceChildren(back, headed(title, takes && measure === "overall" ? rating : null), ...(takes && measure === "overall" && typeof rating === "number" ? [make("p", "\u00a0", "dim which")] : []), make("p", "", "dim"), ...(takes > 1 ? bones(1, "chart-bone") : []), ...bones(Math.min(takes, 8), "take-bone"));
+  library.replaceChildren(backTo("All songs", backToSongs), headed(title, takes && measure === "overall" ? rating : null), ...(takes && measure === "overall" && typeof rating === "number" ? [make("p", "\u00a0", "dim which")] : []), make("p", "", "dim"), ...(takes > 1 ? bones(1, "chart-bone") : []), ...bones(Math.min(takes, 8), "take-bone"));
 }
 
 function backToSongs() {
@@ -97,19 +95,18 @@ heard.songs = (said) => {
 
 heard.song = (said) => {
   if (said.title !== wanted) return;
-  if (player() && !player().paused) { later = said; return; }  // a take playing isn't cut off
   opened = said;
   showSong();
 };
-let later = null;
-function catchUp() { if (later && later.title === wanted) { opened = later; later = null; showSong(); } }
 
 let listed = null;  // where the list of songs is
-/** A song in a list: how many takes it has, and how the latest rated. */
+/** A song in a list: how many takes it has, and how the latest rated, or how setting its original goes. */
 function songRow(song, pressed) {
-  const row = button("", pressed);
-  row.append(make("strong", song.title), make("span", song.takes ? `${song.takes} take${song.takes === 1 ? "" : "s"}` : "to learn", "dim"),
+  const row = button("", pressed), doing = about.get(song.title)?.doing;
+  row.dataset.title = song.title;
+  row.append(make("strong", song.title), make("span", doing || (song.takes ? count(song.takes, "take") : "to learn"), "dim"),
              make("span", typeof song.rating === "number" ? song.rating.toFixed(1) : "", "score"));
+  if (doing) row.append(progressing(song.title));
   return row;
 }
 
@@ -183,27 +180,39 @@ function toLearn(title, original) {
 function removing(title, original) {
   const row = make("div", undefined, "row removing");
   const remove = () => { about.delete(title); looked.delete(title); wanted = opened = null; closeTake(); send("remove-song", { title }); };
-  row.append(original ? twice("Remove song", "Remove the song and its original?", remove) : button("Remove song", remove));
+  row.append(destroys("Remove song", remove, original ? "Remove the song and its original?" : undefined));
   return row;
 }
+
+/** The takes of the song shown that are on their way there: they're being filed, or wait to be, or ask something. */
+function comingTakes() {
+  const list = make("div", undefined, "songs small coming");
+  for (const take of [...session].reverse()) if (take.song === opened.title && !["filed", "skipped"].includes(take.status)) {
+    const row = button("", () => { show("record"); turnTo(take.id); });
+    row.append(make("strong", STATES[take.status] || STATES.waiting), make("span", dated(take.started), "dim"));
+    if (take.status === "filing") row.append(progressOf(take));
+    list.append(row);
+  }
+  return list;
+}
+function showComing() { if (opened && !onOriginal) library.querySelector(".coming")?.replaceWith(comingTakes()); }
 
 const count = (number, thing) => `${number} ${thing}${number === 1 ? "" : "s"}`;
 
 function showSong() {
   if (onOriginal) return showOriginal();
   const { title, takes, lines: sung, original, unrated } = opened;
-  const back = button("All songs", backToSongs), latest = ofKind(takes).at(-1);
-  back.classList.add("back");
+  const latest = ofKind(takes).at(-1);
   const left = make("p", unrated ? `${count(unrated, "take")} ${unrated === 1 ? "isn't" : "aren't"} rated yet.` : "", "dim doing");
-  const parts = [back, headed(title, latest?.[measure]), ...(latest ? [make("p", whichTake(takes, latest), "dim which")] : []), left];
+  const parts = [backTo("All songs", backToSongs), headed(title, latest?.[measure]), ...(latest ? [make("p", whichTake(takes, latest), "dim which")] : []), left];
   if (takes.length) {
     const row = make("div", undefined, "row");
     row.append(segments("Show", MEASURES, measure, (key) => repicked(() => { measure = key; })));
     if (original?.contour) row.append(toSing(title));
     row.append(toOriginal(title, original));
-    parts.push(...charted(takes), row, takesShown(takes), ...linesShown(sung));
+    parts.push(...charted(takes), row, comingTakes(), takesShown(takes), ...linesShown(sung));
   } else {
-    parts.push(...toLearn(title, original), ...(original ? [] : [referring(title, null)]), removing(title, original));
+    parts.push(...toLearn(title, original), comingTakes(), ...(original ? [] : [referring(title, null)]), removing(title, original));
   }
   library.replaceChildren(...parts);
   showTake();
@@ -229,14 +238,14 @@ function toOriginal(title, original) {
     || said?.why || looked.has(title) ? "Check the original" : original ? "Original" : "Add the original";
   const made = button(going, () => { onOriginal = true; showSong(); library.scrollTop = 0; });
   made.classList.add("to-original");
+  if (said?.doing) made.append(progressing(title));
   return made;
 }
 
 function showOriginal() {
   closeTake();
-  const { title, original } = opened, back = button(title, () => { onOriginal = false; showSong(); });
-  back.classList.add("back");
-  library.replaceChildren(back, titled("Original"),
+  const { title, original } = opened;
+  library.replaceChildren(backTo(title, () => { onOriginal = false; showSong(); }), titled("Original"),
     ...(original?.outdated ? [make("p", "This original was set in an older version of Zong. Set it again to use it.", "failed")] : []), referring(title, original));
 }
 
@@ -432,6 +441,8 @@ function refer(title) {
     if (library.querySelector(".batch") && (batch.stage === "go" || batch.titles[batch.at] === title)) showBatch();
     return;
   }
+  const row = [...library.querySelectorAll(".songs > button")].find((one) => one.dataset.title === title), song = songs?.find((one) => one.title === title);
+  if (row && song && !opened) row.replaceWith(songRow(song, () => openSong(title)));
   const shown = library.querySelector(".referring");
   const going = library.querySelector(".to-original");
   if (shown && opened && opened.title === title) shown.replaceWith(referring(title, opened.original));
@@ -440,7 +451,6 @@ function refer(title) {
   else if (about.get(title)?.said) toast(`${title}: ${about.get(title).said}`);
 }
 
-const main = (text, pressed) => { const made = button(text, pressed); made.className = "main"; return made; };
 
 /** A line of settings: its name, what it is, and what can be done about it. */
 function option(name, value, ...actions) {
@@ -472,7 +482,7 @@ function referring(title, original) {
   }
   if (said?.unlike !== undefined) {
     const row = make("div", undefined, "row");
-    row.append(main("Use anyway", () => ask("keep-original")),
+    row.append(main("Use it anyway", () => ask("keep-original")),
                button("Don't use it", () => { about.delete(title); send("drop-original", { title }); refer(title); }));
     box.append(make("p", said.unlike ? `This sounds like “${said.unlike}”, not “${title}”.`
                     : `The lyrics don't match your takes of “${title}”.`), row);
@@ -501,14 +511,14 @@ function referring(title, original) {
           const [picked] = await pick(`Choose a Guitar Pro tab of “${title}”`, ["gp"]);
           if (picked) ask("tab", { file: picked });
         }]], { right: true }),
-      ...(original.tab ? [button("Remove", () => send("remove-tab", { title }))] : [])));
+      ...(original.tab ? [destroys("Remove", () => send("remove-tab", { title }))] : [])));
   }
   if (original.tab) {
     const others = original.tracks.length > 1 ? [menu("Change", () => original.tracks.map((name) =>
       [name, () => ask("tab", { track: name }), name === original.tab]), { right: true })] : [];
     box.append(option("Melody track", original.tab, ...others));
   }
-  box.append(twice("Remove original", "Really remove it?", () => send("remove-original", { title })));  // it can take a minute to set again
+  box.append(destroys("Remove original", () => send("remove-original", { title })));  // it can take a minute to set again
   return box;
 }
 
@@ -581,9 +591,8 @@ function setPicked() {
 }
 
 function showBatch() {
-  const box = make("div", undefined, "batch referring"), back = button(batch.stage === "go" ? "All songs" : "Cancel", leaveBatch);
-  back.classList.add("back");
-  box.append(back, titled("Add originals"), ...{ choose: batchChoice, pick: batchPick, go: batchProgress }[batch.stage]());
+  const box = make("div", undefined, "batch referring");
+  box.append(backTo(batch.stage === "go" ? "All songs" : "Cancel", leaveBatch), titled("Add originals"), ...{ choose: batchChoice, pick: batchPick, go: batchProgress }[batch.stage]());
   library.replaceChildren(box);
 }
 
@@ -594,13 +603,12 @@ function batchChoice() {
     none.hidden = rows.some(([, row]) => !row.hidden);
   });
   none.hidden = true;
-  const list = make("div", undefined, "checks"), start = button("", () => {
+  const list = make("div", undefined, "checks"), start = main("", () => {
     batch.titles = songs.map((song) => song.title).filter((title) => batch.titles.includes(title));
     batch.stage = "pick";
     lookAhead();
     showBatch();
   });
-  start.className = "main";
   const recount = () => { start.disabled = !batch.titles.length; start.textContent = `Continue with ${count(batch.titles.length, "song")}`; };
   for (const song of songs) {
     const label = make("label"), box = make("input");
@@ -629,7 +637,7 @@ function batchPick() {
     showBatch();
   };
   if (found) parts.push(...videos(title, found, ask).slice(0, -1));  // without its Cancel
-  else if (said?.why) parts.push(make("p", said.why, "failed"), button("Try again", () => ask("search", {})));
+  else if (said?.why) parts.push(make("p", said.why, "failed"), main("Try again", () => ask("search", {})));
   else parts.push(make("p", said?.doing || "Looking on YouTube…", "dim"), make("progress"));
   const row = make("div", undefined, "row");
   row.append(button("Skip this song", () => picked(null)));

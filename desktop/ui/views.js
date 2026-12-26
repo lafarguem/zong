@@ -7,17 +7,23 @@ const mac = Mac({ at: () => server, gone: "Zong isn't responding. Close it and o
                   allow: "Zong can't use the microphone. Allow it in System Settings → Privacy & Security → Microphone" });
 const listening = { sing: Microphone("sing", { usual: () => mics.chosen }), tune: Microphone("tune", { usual: () => mics.chosen }) };
 const singing = Singing($("sing"), mac, listening.sing, leaveSing, "Back to the song", {
-  began() { singingTake = true; sung = null; showSung(); beginTaking(); showTaking(); },
+  began() { sung = null; showSung(); began("along"); },
   heard: showLevel,
   failed: (why) => refuse(why),
   microphone: () => (takeMic() !== listening.sing.name() ? takeMic() : null),
-  ended() { singingTake = false; sung = new Set(session.map((take) => take.id)); showTaking(); },
+  ended() { sung = new Set(session.map((take) => take.id)); ended(); },
 });
-const replaying = Replaying($("replay"), mac, () => show("library"), "Back to the take");
+const replaying = Replaying($("replay"), mac, leaveReplay, "Back to the take", (playing) => (playing ? sounds(replayed) : settle()));
+const replayed = {  // in the bar at the bottom (main.js), once it's left playing
+  get title() { return replaying.asked()[0]; }, get under() { return `Take ${replaying.asked()[1]} over the melody`; },
+  shown: () => view === "replay", playing: replaying.playing, at: replaying.position, length: replaying.length, toggle: replaying.toggle, pause: replaying.pause, to: replaying.goTo,
+  open() { const [song, take] = replaying.asked(); show("replay", { song, take }); },
+  drop() { if (view !== "replay") replaying.stop(); },
+};
 const tuning = Tuning($("tuner"), mac, listening.tune, showTunings);
 
 for (const [place, back] of [["sing", "s-stop"], ["replay", "r-stop"]]) {  // at the top left, as everywhere in the window
-  $(back).classList.add("back");
+  $(back).classList.add("back");  // as backTo()'s
   $(place).prepend($(back));
 }
 
@@ -60,8 +66,7 @@ function showSung() {
   const take = sung && session.find((one) => one.song === singing.title() && !sung.has(one.id)), place = $("s-take");
   if (!take) return place.replaceChildren();
   if (take.status === "short") {
-    const answer = (what) => () => send(what, { take: take.id });
-    return place.replaceChildren(make("span", `Keep these ${Math.round(take.seconds)} seconds?`), button("Keep", answer("keep")), button("Discard", answer("discard")));
+    return place.replaceChildren(make("span", `Keep these ${Math.round(take.seconds)} seconds?`), ...keeping(take));
   }
   const { take: number, overall } = take.result || {}, rated = typeof overall === "number" ? ` · ${overall.toFixed(1)}` : "";
   const open = button(take.status === "filed" ? `Take ${number}${rated}` : take.status === "failed" ? "The take wasn't filed" : "Rating your take…", () => openSung(take));
@@ -72,7 +77,7 @@ function showSung() {
 
 /** Sings along to a song: the one being recorded stays. */
 function showSing(title) {
-  if (singingTake) return;
+  if (taking === "along") return;
   sung = null;
   showSung();
   $("sing-view").scrollTop = 0;
@@ -83,6 +88,13 @@ function leaveSing() {
   const title = singing.title();
   show("library");
   if (wanted !== title) openSong(title);
+}
+
+/** Back to the take's song, unless it's the one there. */
+function leaveReplay() {
+  const [title] = replaying.asked();
+  show("library");
+  if (title && wanted !== title) openSong(title);
 }
 
 function showTunings() {

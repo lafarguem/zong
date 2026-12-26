@@ -3,8 +3,8 @@
 // is the one drawn when singing along, with all you sang there from the start.
 "use strict";
 
-/** Drawn in `box`. `leave`: what the button that says `leaving` does. */
-function Replaying(box, mac, leave, leaving) {
+/** Drawn in `box`. `leave`: what the button that says `leaving` does. `changed` is told whether it's playing, each time it does or stops. */
+function Replaying(box, mac, leave, leaving, changed = () => {}) {
   const $ = (id) => document.getElementById(id);
   const { fitPicture, followVoice, melodyNear, inkColor, kind, ready, drawPicture, voiceAt, scoreText, showTuning, showLine } = Picture;
   const NOTHING = () => ({
@@ -106,6 +106,7 @@ function Replaying(box, mac, leave, leaving) {
     replay.source.start(when, offset);
     Object.assign(replay, { playing: true, startedAt: when, offset });
     $("r-play").textContent = "Pause";
+    changed(true);
   }
 
   function pause() {
@@ -114,6 +115,7 @@ function Replaying(box, mac, leave, leaving) {
     const at = position();
     try { replay.source.stop(); } catch (_) { /* not started */ }
     Object.assign(replay, { playing: false, offset: at, source: null });
+    changed(false);
   }
 
   // To another moment of the take: playing on from there, or waiting there.
@@ -122,11 +124,15 @@ function Replaying(box, mac, leave, leaving) {
     if (replay.playing) play(seconds); else replay.offset = seconds;
   }
 
+  /** Whether it's on the page: it may go on playing without it. */
+  const seen = () => $("r-roll").offsetParent !== null;
+
   function draw() {
     if (!replay.buffer) return;
     replay.frame = requestAnimationFrame(draw);
     const now = position();
     if (replay.playing && now >= replay.seconds - 0.05) pause();
+    if (!seen()) return;
     if (replay.playing) followVoice(replay, now);
     drawPicture($("r-roll"), replay, now);
     drawWhole(now);
@@ -163,11 +169,11 @@ function Replaying(box, mac, leave, leaving) {
     ink.fillRect(Math.max(0, Math.min(width - 2, now / replay.seconds * width - 1)), 0, 2, height);
   }
 
-  $("r-play").addEventListener("click", () => {
-    if (box.dataset.state === "failed") start(...replay.asked);
-    else if (replay.playing) pause();
-    else play(replay.offset >= replay.seconds - 0.2 ? 0 : replay.offset);
-  });
+  function toggle() {
+    if (replay.playing) pause(); else play(replay.offset >= replay.seconds - 0.2 ? 0 : replay.offset);
+  }
+
+  $("r-play").addEventListener("click", () => { if (box.dataset.state === "failed") start(...replay.asked); else toggle(); });
   $("r-start").addEventListener("click", () => goTo(0));
   $("r-back").addEventListener("click", () => goTo(position() - 10));
   $("r-forward").addEventListener("click", () => goTo(position() + 10));
@@ -177,7 +183,7 @@ function Replaying(box, mac, leave, leaving) {
     judge();
   });
   document.addEventListener("keydown", (event) => {  // Space plays and pauses, ← and → go 5 s back and on
-    if (!replay.buffer || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!replay.buffer || !seen() || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === " " && !["BUTTON", "INPUT", "SELECT"].includes(event.target.tagName)) {
       event.preventDefault();
       $("r-play").click();
@@ -207,5 +213,6 @@ function Replaying(box, mac, leave, leaving) {
       });
     }
   }
-  return { start, stop };
+  return { start, stop, toggle, pause, goTo, position, playing: () => replay.playing, length: () => replay.seconds, asked: () => replay.asked || [],
+           has: (title, number) => replay.buffer !== null && replay.asked[0] === title && replay.asked[1] === number };
 }

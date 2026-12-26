@@ -1,5 +1,10 @@
 package io.github.lafarguem.zong.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlin.math.abs
@@ -84,12 +89,24 @@ import kotlinx.coroutines.launch
     val scrolls = remember { listOf(LazyListState(), LazyListState()) }
     BackHandler(places.song != null) { places.song = null }
     val song = places.song
-    val replayed = places.replaying
-    when {
-        replayed != null -> ReplayPage(app, places, replayed)
-        song == null -> Lists(app, places, lists, scrolls)
-        places.singing -> SingPage(app, may, places)
-        else -> SongPage(app, places, app.songs[song])
+    Rising(places.replaying, { ReplayPage(app, places, it) }) {
+        when {
+            song == null -> Lists(app, places, lists, scrolls)
+            places.singing -> SingPage(app, may, places)
+            else -> SongPage(app, places, app.songs[song])
+        }
+    }
+}
+
+/** `over` comes up over what's `under` it when there's something for it to show, as from the bar at the bottom, and goes back down there. */
+@Composable private fun <T : Any> Rising(what: T?, over: @Composable (T) -> Unit, under: @Composable () -> Unit) = Box(Modifier.fillMaxSize().clipToBounds()) {
+    val shown = remember { MutableTransitionState(false) }
+    var last by remember { mutableStateOf(what) }  // it goes down as it was
+    if (what != null) last = what
+    shown.targetState = what != null
+    if (!shown.currentState || !shown.targetState) under()
+    AnimatedVisibility(shown, enter = slideInVertically(quick()) { it }, exit = slideOutVertically(quick()) { it }) {
+        last?.let { Box(Modifier.fillMaxSize().background(colors.bg)) { over(it) } }
     }
 }
 
@@ -101,8 +118,8 @@ import kotlinx.coroutines.launch
         for ((page, name) in listOf("Songs", "Takes").withIndex()) Box(Modifier.fillMaxHeight().tap { scope.launch { lists.animateScrollToPage(page) } }, Alignment.Center) {
             Text(name, Type.page, lerp(colors.dim, colors.fg, (1 - abs(at - page)).coerceIn(0f, 1f)))  // it follows the finger
         }
-        Box(Modifier.weight(1f).offset(x = 11.dp), Alignment.CenterEnd) {
-            if (lists.targetPage == 0) Box(Modifier.size(46.dp).tap { places.original = Adding(null) }.semantics { contentDescription = "Add a song" }, Alignment.Center) { Icon(Icons.Plus, colors.fg, 24.dp) }
+        Box(Modifier.weight(1f).offset(x = 10.dp), Alignment.CenterEnd) {
+            if (lists.targetPage == 0) IconButton(Icons.Plus, "Add a song") { places.original = Adding(null) }
         }
     }
     HorizontalPager(lists, Modifier.weight(1f), beyondViewportPageCount = 1) { page ->
@@ -143,10 +160,12 @@ import kotlinx.coroutines.launch
         item { Column(Modifier.padding(horizontal = EDGE).padding(bottom = 10.dp)) {
             if (app.songs.all.isEmpty()) Nothing(app, places, "No songs yet.") else Field(asked, "Find a song") { asked = it }
         } }
-        items(app.songs.all.filter { it.title.contains(asked.trim(), ignoreCase = true) }, Song::title) { song ->
+        val found = app.songs.all.filter { it.title.contains(asked.trim(), ignoreCase = true) }
+        if (found.isEmpty() && app.songs.all.isNotEmpty()) item { Text("No matches.", Type.body, colors.dim, Modifier.padding(horizontal = EDGE, vertical = 10.dp)) }
+        items(found, Song::title) { song ->
             val coming = app.originals.coming(song.title)
             Row(song.title, coming?.said() ?: takes(song), song.rating,
-                urgent = coming?.stage == Stage.Unlike || coming?.stage == Stage.Failed) { places.song = song.title }
+                urgent = coming?.stage == Stage.Unlike || coming?.stage == Stage.Failed, progress = app.settingShare(coming)) { places.song = song.title }
         }
     }
 }
@@ -176,9 +195,10 @@ import kotlinx.coroutines.launch
                     places.singing = true
                 }
                 OriginalRow(app, places, song, Modifier.padding(top = if (song.canSing) 12.dp else 32.dp))
-                if (song.takes.isNotEmpty()) Text("Takes", Type.name, modifier = Modifier.padding(top = 28.dp, bottom = 6.dp))
+                if (song.takes.isNotEmpty() || app.takes.all.any { it.pending && it.song == song.title }) Text("Takes", Type.name, modifier = Modifier.padding(top = 28.dp, bottom = 6.dp))
             }
         }
+        items(app.takes.all.filter { it.pending && it.song == song.title }, Take::id) { TakeRow(app, it) { places.take = Shown.Here(it.id) } }  // on their way there
         items(song.takes.reversed(), Filed::file) { take ->
             Row(Modifier.fillMaxWidth().padding(horizontal = EDGE).drawBehind { drawRect(line, Offset(0f, size.height - 1), Size(size.width, 1f)) }
                 .tap { places.take = Shown.Filed(song.title, take.file) }.height(68.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {

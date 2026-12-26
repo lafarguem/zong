@@ -9,10 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +38,12 @@ fun Coming.said() = when (stage) {
     Stage.Failed -> why ?: "It can't be used"
 }
 
+/** How much of setting it is done, while it's being set. */
+fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Getting || it.stage == Stage.Listening }?.let(originals::progress)
+
 /** A song's original, on its page: which it is, or how setting it goes. */
 @Composable fun OriginalRow(app: Zong, places: Places, song: Song, modifier: Modifier) {
     val coming = app.originals.coming(song.title)
-    val going = coming?.stage == Stage.Getting || coming?.stage == Stage.Listening
     if (coming == null && song.original == null) return Slab("Add the original", modifier.fillMaxWidth(), colors.soft) { places.original = Adding(song.title) }
     val wrong = coming?.stage == Stage.Unlike || coming?.stage == Stage.Failed
     Column(modifier.fillMaxWidth().tap { places.original = Adding(song.title) }.padding(vertical = 14.dp)) {
@@ -56,12 +54,12 @@ fun Coming.said() = when (stage) {
             }
             Icon(Icons.Next, colors.dim, 16.dp)
         }
-        if (going) Progress(app.originals.progress(coming!!), Modifier.padding(top = 12.dp))
+        app.settingShare(coming)?.let { Progress(it, Modifier.padding(top = 12.dp)) }
     }
 }
 
 /** A song's original, in a drawer: to be found for a song (a new one if it has no title), then changed. */
-@Composable fun OriginalDrawer(app: Zong, places: Places, adding: Adding, below: Dp) {
+@Composable fun OriginalDrawer(app: Zong, may: May, places: Places, adding: Adding, below: Dp) {
     var open by remember(adding) { mutableStateOf(true) }
     var replacing by remember(adding) { mutableStateOf(false) }
     var there by remember(adding) { mutableStateOf<Pair<Coming?, About?>>(null to null) }
@@ -75,6 +73,7 @@ fun Coming.said() = when (stage) {
                 replacing = false
                 places.song = title
                 open = false
+                may.telling()
             }
         }
     }
@@ -103,26 +102,14 @@ fun Coming.said() = when (stage) {
     val tab = about.tab
     Heading(title, "Original") { Delete { app.songs.removeOriginal(title); app.preparer.changed(); onClose() } }
     Column {
-        Part("Recording", about.name) { Link("Replace", onClick = onReplace) }
-        Part("Tab", said?.what ?: tab?.name ?: "None", if (said?.busy == false) colors.far else colors.fg) {
-            Actions(if (tab == null) "Add" else "Change", idle, "Find on Songsterr" to { app.preparer.findTab(title) }, "Guitar Pro file" to { pick.launch(arrayOf("*/*")) },
-                *(if (tab == null) emptyArray() else arrayOf("Remove" to { app.preparer.removeTab(title) })))
-        }
-        if (tab != null && tab.tracks.size > 1) Part("Melody", tab.track) {
+        Setting("Recording", about.name) { Link("Replace", onClick = onReplace) }
+        Setting("Tab", said?.what ?: tab?.name ?: "None", wrong = said?.busy == false) { Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Actions(if (tab == null) "Add" else "Change", idle, "Find on Songsterr" to { app.preparer.findTab(title) }, "Guitar Pro file" to { pick.launch(arrayOf("*/*")) })
+            if (tab != null && idle) Destroy("Remove", twice { app.preparer.removeTab(title) })
+        } }
+        if (tab != null && tab.tracks.size > 1) Setting("Melody", tab.track) {
             Actions("Change", idle, *tab.tracks.map { it to { app.preparer.pickTrack(title, tab, it) } }.toTypedArray())
         }
-    }
-}
-
-/** A part of the original: its name, what it is, and what can be done about it. */
-@Composable private fun Part(name: String, what: String, color: Color = colors.fg, action: @Composable () -> Unit) {
-    val line = colors.line
-    Row(Modifier.fillMaxWidth().drawBehind { drawRect(line, size = Size(size.width, 1.dp.toPx())) }.heightIn(min = 84.dp).padding(vertical = 14.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(name, Type.small, colors.dim)
-            Text(what, Type.strong, color, lines = 2)
-        }
-        action()
     }
 }
 

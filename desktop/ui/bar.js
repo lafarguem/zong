@@ -1,0 +1,205 @@
+// The bar at the bottom of the window. It holds what goes on whatever the view: the take you play, once it's off the page, or, instead, the one being
+// recorded, on red. Each stays until it's stopped, and opens where it's from. The phone has the same ones (android/…/ui/Red.kt and MiniPlayer.kt).
+"use strict";
+
+/** Has one of the bars come up, or go down: it's as it was meanwhile. The page leaves it room. */
+function raise(bar, up) {
+  bar.classList.toggle("up", up);
+  bar.inert = !up;
+  document.body.classList.toggle("barred", Boolean(document.querySelector(".foot.up")));
+}
+
+// What's played
+
+// What's played goes on while you go anywhere else in the window: once it's off the page, it's in a bar at the bottom, until that's closed. One is played at a
+// time. Each tells its title, what's `under` it, and if it's `shown` on the page and `playing`; where it is (`at`) of its `length`; and can `toggle`, `pause`,
+// go `to` a moment, `open` its page, and be let go of (`drop`).
+let aloud = null;  // the last one played, for as long as it's on the page or in the bar
+let aside = false;  // whether it's in the bar: it stays there, playing or not, until it's closed, or something else is played
+
+function sounds(one) {
+  const before = aloud;
+  aloud = one;
+  if (before && before !== one) { before.pause(); before.drop(); }
+  settle();
+}
+
+/** Puts what's played in the bar or takes it out, now that the page, or whether it's playing, isn't what it was. */
+function settle() {
+  aside = Boolean(aloud && !aloud.shown());
+  raise($("mini"), aside);
+  for (const row of library.querySelectorAll(".take")) row.classList.toggle("playing", Boolean(aloud?.playing()) && aloud.song === opened?.title && aloud.file === row.dataset.file);
+  if (aside) showMini();
+}
+
+function letGo() {
+  const one = aloud;
+  aloud = null;
+  aside = false;
+  one?.drop();
+}
+
+/** Stops what's played, wherever it is. */
+function silence() {
+  aloud?.pause();
+  letGo();
+  settle();
+}
+
+function showMini() {
+  if (!aside) return;
+  const mini = $("mini"), open = $("mini-open");
+  mini.classList.toggle("playing", aloud.playing());
+  mini.querySelector(".play").setAttribute("aria-label", aloud.playing() ? "Pause" : "Play");
+  open.firstElementChild.textContent = aloud.title;
+  open.lastElementChild.textContent = aloud.under;
+  miniAt.show(aloud.at(), aloud.length());
+}
+const miniAt = position("Position", (seconds) => { aloud.to(seconds); showMini(); });
+setInterval(showMini, 250);
+{
+  const [press, open] = $("mini").children, close = closeButton(silence);
+  press.onclick = () => aloud.toggle();
+  open.onclick = () => aloud.open();
+  close.setAttribute("aria-label", "Stop playing");
+  $("mini").append(miniAt.bar, close);
+}
+
+const GONE = "Couldn't play that take. It may have been moved or deleted.";
+
+/** What plays a recording, and shows where it is in it. `box` holds its play button, and shows whether it's playing. `from`: its title, what's `under` it, and
+ * what opens it, for the bar at the bottom. If it's being played already, that goes on. */
+function playback(path, box, name, seconds, from) {
+  const same = aloud?.player && (aloud.path === path || from.id && from.id === aloud.id && aloud.playing()) ? aloud : null;
+  for (const old of [...$("players").children]) if (!old.bar.isConnected && old !== aloud?.player) old.remove();
+  const player = same?.player || make("audio"), press = box.querySelector(".play");
+  const length = () => (Number.isFinite(player.duration) ? player.duration : seconds || 0);  // some files don't say
+  const go = (to) => { player.currentTime = to; moved(); }, { bar, show } = position(`Position in ${name}`, go);
+  const moved = () => show(player.currentTime, length());
+  const playing = () => {
+    box.classList.toggle("playing", !player.paused);
+    press.setAttribute("aria-label", `${player.paused ? "Play" : "Pause"} ${name}`);
+  };
+  player.onloadedmetadata = player.ontimeupdate = moved;
+  const one = { ...from, path: same?.path || path, player,
+    shown: () => Boolean(bar.offsetParent && !bar.closest("[inert]")), playing: () => !player.paused, at: () => player.currentTime, length,
+    toggle: () => { if (player.paused) hear(player); else player.pause(); }, pause: () => player.pause(), to: go,
+    drop() {} };
+  player.onplay = () => { playing(); sounds(one); };
+  player.onpause = () => { playing(); settle(); };
+  player.bar = bar;
+  moved();
+  if (same) {
+    aloud = one;
+  } else {
+    player.preload = "metadata";
+    player.src = window.__TAURI__.core.convertFileSrc(path);
+    $("players").append(player);  // not in what's drawn, which it would stop with
+  }
+  playing();
+  return { player, bar, path: one.path };
+}
+
+// Space plays and pauses the recording last played, on the page or in the bar, or that of the take open, and ← and → go back and on in it. What's typed in,
+// the graph's arrows and a button reached with the keyboard keep them for themselves.
+document.addEventListener("keydown", (event) => {
+  const step = { ArrowLeft: -SKIP, ArrowRight: SKIP }[event.key], on = event.target;
+  if (!step && event.key !== " " || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (view === "replay" && !aside) return;  // it has its own (shared/replay.js)
+  const shown = aloud && (aside || aloud.shown()) ? aloud : null;
+  if (on.closest("input, textarea, select, .menu, dialog") && !(shown && on.closest(".bar")?.contains(on))) return;
+  if (step) {
+    if (!shown) return;
+    shown.to(Math.min(shown.length(), Math.max(0, shown.at() + step)));
+    showMini();
+  } else {
+    if (on.closest("button, a") && !on.closest(".take.open > button:last-child")) return;
+    const press = view === "library" && !panel.inert && panel.querySelector(".play");
+    if (!shown && !press) return;
+    if (!event.repeat) { if (shown) shown.toggle(); else press.click(); }
+  }
+  event.preventDefault();
+});
+
+/** A play button, not yet of anything. */
+function playButton(pressed) {
+  const play = button("", pressed);
+  play.className = "play";
+  return play;
+}
+
+/** Plays a take, unless it would be heard on the one being recorded. */
+const hear = (player) => (taking ? refuse(BUSY) : player.play().catch(() => { if (player.error) refuse(GONE); }));
+
+// What's recorded
+
+let taking = null;  // the take being recorded, if there's one: "alone", from the Record view, or "along" to the song sung (views.js)
+
+function began(kind) {
+  taking = kind;
+  silence();  // it would be heard on the take
+  levels.length = 0;
+  showLevel(0);
+  $("note").hidden = true;
+  if (kind === "alone") show("record"); else showTaking();
+  $("red-stop").focus({ preventScroll: true });
+}
+
+function ended() {
+  taking = null;
+  showTaking();
+}
+
+/** The red bar, on any page. In the Record view it's grown to all of it: it's one thing, that gets larger and smaller. */
+function showTaking() {
+  $("record").disabled = !ready || Boolean(taking);
+  raise($("red"), Boolean(taking));
+  if (!taking) return;  // it goes down as large as it was
+  const open = taking === "alone" && view === "record";
+  $("red").classList.toggle("open", open);
+  $("red-open").inert = open;
+  $("red-shrink").inert = !open;
+  $("red-mic").textContent = taking === "alone" ? microphone().used : "";
+}
+
+async function stopTaking() {
+  if (taking === "alone") return send("stop");
+  await singing.finish();
+  if (view !== "sing") singing.stop();  // it isn't there to go back to
+}
+
+const shrink = () => show("library");
+$("red-stop").onclick = stopTaking;
+$("red-open").onclick = () => show(taking === "along" ? "sing" : "record");
+$("red-shrink").onclick = shrink;
+$("red").addEventListener("keydown", (event) => { if (event.key === "Escape" && $("red").classList.contains("open")) shrink(); });
+
+// How long it is, and how loud it has been, the latest on the right.
+const levels = [], LOUDEST = 400;
+let loudAt = -9;  // when it last clipped, in seconds
+function showLevel(seconds, db) {
+  $("red-clock").textContent = clock(seconds);
+  if (seconds < loudAt) loudAt = -9;  // it's another take
+  if (db !== undefined) {
+    levels.push(Math.max(0, Math.min(1, (db + 55) / 50)));
+    if (levels.length > LOUDEST) levels.shift();
+    if (db > -1 && taking === "alone") loudAt = seconds;
+  }
+  $("red").classList.toggle("loud", seconds - loudAt < 2);
+  drawWave($("red-wave"));
+}
+new ResizeObserver(() => drawWave($("red-wave"))).observe($("red-wave"));  // as it grows
+function drawWave(canvas) {
+  const wide = canvas.clientWidth, high = canvas.clientHeight, pen = canvas.getContext("2d"), room = Math.floor(wide / 6);
+  const first = Math.max(0, levels.length - room), { color, borderColor } = getComputedStyle(canvas);
+  canvas.width = Math.round(wide * devicePixelRatio);
+  canvas.height = Math.round(high * devicePixelRatio);
+  pen.scale(devicePixelRatio, devicePixelRatio);
+  for (let i = 0; i < room; i++) {
+    const level = levels[first + i], tall = level === undefined ? 3 : Math.max(3, level ** 1.5 * high);
+    pen.fillStyle = level === undefined ? borderColor : color;
+    pen.beginPath();
+    pen.roundRect(i * 6, (high - tall) / 2, 3, tall, 1.5);
+    pen.fill();
+  }
+}

@@ -22,8 +22,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import io.github.lafarguem.zong.Zong
 import io.github.lafarguem.zong.library.State
@@ -69,8 +67,7 @@ import kotlin.math.roundToInt
         }
         if (app.models.pitch.got < 1f) GettingTracker(app)
         if (singing.failed) {
-            Box(Modifier.weight(1f).fillMaxWidth().padding(EDGE), Alignment.CenterStart) { Text("Couldn't open the song.", Type.title, colors.dim) }
-            Slab("Try again", Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 12.dp)) { singing.open(singing.title!!) }
+            CouldntOpen("song") { singing.open(singing.title!!) }
             return@Column
         }
         if (session != null && roll != null) RollPicture(roll, session.trace, { now }, Modifier.weight(1f).fillMaxWidth()) else RollComing(Modifier.weight(1f).fillMaxWidth())
@@ -110,7 +107,7 @@ import kotlin.math.roundToInt
 /** Plays and pauses, and moves in what's played. */
 @Composable fun Transport(playing: Boolean, modifier: Modifier, onStart: () -> Unit, onSkip: (Double) -> Unit, onPlay: () -> Unit) =
     Row(modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Box(Modifier.offset(x = (-10).dp).size(44.dp, 60.dp).tap(onClick = onStart).semantics { contentDescription = "Back to the start" }, Alignment.Center) { Icon(Icons.Start, colors.fg, 24.dp) }
+        IconButton(Icons.Start, "Back to the start", Modifier.offset(x = (-10).dp), onClick = onStart)
         Box(Modifier.height(60.dp).tap { onSkip(-10.0) }, Alignment.Center) { Text("−10 s", Type.strong) }
         Slab(if (playing) "Pause" else "Play", Modifier.width(140.dp), colors.hot, onClick = onPlay)
         Box(Modifier.height(60.dp).tap { onSkip(10.0) }, Alignment.Center) { Text("+10 s", Type.strong) }
@@ -132,7 +129,7 @@ import kotlin.math.roundToInt
 
 /** Opens how it sounds. */
 @Composable private fun SoundButton(places: Places) =
-    Box(Modifier.offset(x = 10.dp).size(44.dp).tap { places.sound = true }.semantics { contentDescription = "Sound" }, Alignment.Center) { Icon(Icons.Speaker, colors.fg, 24.dp) }
+    IconButton(Icons.Speaker, "Sound", Modifier.offset(x = 10.dp)) { places.sound = true }
 
 /** How loud the band and the singer are, and what hears you, in a drawer. */
 @Composable fun SoundDrawer(app: Zong, places: Places, below: Dp) = Drawer(below, true, { places.sound = false }, {}) {

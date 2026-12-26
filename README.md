@@ -540,7 +540,12 @@ The Android app has it too: open a take of a song you can sing along to, and tap
 the melody along it when it's there; without it, the phone does, once it has downloaded pitch tracking.
 
 A take you play on the phone, on its own or over the melody, goes on when you lock it or go to another app, with the phone's own
-controls for what's playing. Closing the take, or swiping Zong away, stops it.
+controls for what's playing. Swiping Zong away stops it.
+
+On both the Mac and the phone, a take you play stays in a bar at the bottom while you look at something else in Zong, playing or paused: click it to
+go back to the take, or its × to stop it. Recording stops it too.
+
+While takes are sorted or an original is set, by the phone or by your Mac for it, a notification on the phone says how far it is, even with Zong closed.
 
 A take has its own time: another tempo, an intro of its own, a solo left out, a chorus sung once more. So the melody
 is first laid along the take, each moment of the take given the moment of the original it sings. As nothing is

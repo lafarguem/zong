@@ -1,6 +1,8 @@
 package io.github.lafarguem.zong.library
 
+import android.app.Application
 import android.content.SharedPreferences
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,11 +22,12 @@ import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 
 private const val UNSORTED = "Unsorted"  // the song of those that have none, for the Mac
+private const val PATIENCE = 5 * 60_000L
 const val NOTHING_HEARD = "No singing is heard in it"
 
-/** Keeps this phone and the Mac the same, while the app is open and the Mac's there: takes and what was done here go to the Mac,
+/** Keeps this phone and the Mac the same, while the app is open and the Mac's there, then until it has sorted the takes sent: takes and what was done here go to the Mac,
  * songs, ratings and recordings come back. Nothing here waits for it. */
-class Sync(private val settings: SharedPreferences, private val takes: Takes, private val songs: Songs, private val originals: Originals, private val later: Later, private val sorter: Sorter,
+class Sync(private val app: Application, private val settings: SharedPreferences, private val takes: Takes, private val songs: Songs, private val originals: Originals, private val later: Later, private val sorter: Sorter,
            private val shared: Shared, private val scope: CoroutineScope) {
     var link by mutableStateOf(settings.getString("mac", null)?.let(Link::from)); private set
     var there by mutableStateOf(false); private set  // whether the Mac answered, the last time
@@ -61,7 +64,7 @@ class Sync(private val settings: SharedPreferences, private val takes: Takes, pr
         // The Mac doesn't say any more what becomes of those sent: they're this phone's to sort.
         for (take in takes.all) if (take.macId != null)
             takes.put(if (take.state == State.Filed) take.copy(macId = null) else take.copy(state = State.Kept, macId = null, options = emptyList(), why = null))
-        if (going != null) { stop(); start() }  // it may be in the middle of a round
+        if (going != null) { going?.cancel(); going = null; go() }  // it may be in the middle of a round
     }
 
     fun soon() { soon.trySend(Unit) }
@@ -84,17 +87,42 @@ class Sync(private val settings: SharedPreferences, private val takes: Takes, pr
         }
     }
 
-    /** From when the app is opened to when it's left. */
-    fun start() {
+    private var open = false  // whether the app is on the screen
+    private var stuck by mutableStateOf(false)  // nothing has become of them for a while: it isn't waited for
+    private val under get() = takes.all.filter { it.state in setOf(State.Kept, State.Waiting, State.Filing) }
+    /** Whether the Mac is sorting takes of this phone's, or about to. */
+    val busy get() = there && !stuck && under.isNotEmpty()
+
+    /** From when the app is opened to when it's left, or to when the Mac has sorted those it was sent. */
+    fun start() { open = true; go() }
+    fun stop() { open = false; if (!busy) leave() }
+    fun leave() { stuck = true; if (!open) { going?.cancel(); going = null } }
+
+    /** A take was recorded, maybe with the app left already: the Mac sorts it if it's there, else this phone. */
+    fun recorded() {
+        if (!there) return sorter.soon()
+        go()
+        soon()
+    }
+
+    private fun go() {
+        stuck = false
+        if (busy) SortingService.start(app)
         if (going == null) going = scope.launch {
-            launch { while (true) { round(); rest() } }
+            launch {
+                var (were, since) = emptyList<Any?>() to 0L
+                while (true) {
+                    round()
+                    val are = under.map { Triple(it.id, it.state, takes.progress(it)) }
+                    if (are != were) { were = are; since = SystemClock.elapsedRealtime(); stuck = false } else if (SystemClock.elapsedRealtime() - since > PATIENCE) stuck = true
+                    if (busy) SortingService.start(app) else if (!open) leave()
+                    rest()
+                }
+            }
             launch { for (now in changed) hear() }
         }
     }
-    fun stop() { going?.cancel(); going = null }
-
     private suspend fun rest() {
-        val busy = there && takes.all.any { it.state in setOf(State.Kept, State.Waiting, State.Filing) }
         select { soon.onReceive {}; onTimeout(if (busy) 2.seconds else if (there) 15.seconds else 5.seconds) {} }
     }
 

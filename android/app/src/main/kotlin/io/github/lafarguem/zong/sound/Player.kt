@@ -69,7 +69,7 @@ class Player(private val parts: List<Decoded>, volumes: List<Float>) {
                 frame += piece.size / 2
                 if (track.write(piece, 0, piece.size) < 0) break
             }
-            track.release()
+            synchronized(this) { going = false; track.release() }  // not while close() is using it
         }
 
         /** The system says which sample leaves the headphones when: `start` is only heard a moment after play(). */
@@ -79,6 +79,11 @@ class Player(private val parts: List<Decoded>, volumes: List<Float>) {
             else start - 1e-3
         }
 
-        @Synchronized fun close() { going = false; track.pause(); track.flush() }
+        @Synchronized fun close() {
+            if (!going) return  // it broke off, and let go of its track
+            going = false
+            track.pause()
+            track.flush()
+        }
     }
 }
