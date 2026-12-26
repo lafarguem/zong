@@ -109,7 +109,7 @@ function twice(text, sure, act) {
 }
 
 const SKIP = 5;  // seconds the arrows go back or on
-let playedLast = null;  // the recording the arrows move in: the last one played, for as long as it's on the page
+let playedLast = null;  // what Space and the arrows are for: the last one played, for as long as it's on the page
 
 const GONE = "Couldn't play that take. It may have been moved or deleted.";
 
@@ -132,7 +132,7 @@ function playback(path, box, name, seconds) {
   player.ontimeupdate = moved;
   at.oninput = () => { player.currentTime = at.value; moved(); };
   const skip = (by) => { player.currentTime = Math.min(at.max, Math.max(0, player.currentTime + by)); moved(); };
-  player.onplay = () => { playing(); playedLast = { bar, skip }; for (const other of document.querySelectorAll("audio")) if (other !== player) other.pause(); };
+  player.onplay = () => { playing(); playedLast = { bar, press, skip }; for (const other of document.querySelectorAll("audio")) if (other !== player) other.pause(); };
   player.onpause = playing;
   bar.append(now, at, all);
   player.preload = "metadata";
@@ -141,13 +141,23 @@ function playback(path, box, name, seconds) {
   return { player, bar };
 }
 
-// ← and → go back and on in the recording last played, paused or not. The graph and what's typed in keep them for themselves.
+// Space plays and pauses the recording last played, or that of the take open, and ← and → go back and on in it. What's typed in,
+// the graph's arrows and a button reached with the keyboard keep them for themselves.
 document.addEventListener("keydown", (event) => {
-  const step = { ArrowLeft: -SKIP, ArrowRight: SKIP }[event.key], bar = playedLast?.bar;
-  if (!step || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || !bar?.offsetParent || bar.closest("[inert]")) return;
-  if (event.target.closest("input, textarea, select, .menu, dialog") && !bar.contains(event.target)) return;
+  const step = { ArrowLeft: -SKIP, ArrowRight: SKIP }[event.key], on = event.target;
+  if (!step && event.key !== " " || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+  const shown = playedLast?.bar.offsetParent && !playedLast.bar.closest("[inert]") ? playedLast : null;
+  if (on.closest("input, textarea, select, .menu, dialog") && !shown?.bar.contains(on)) return;
+  if (step) {
+    if (!shown) return;
+    shown.skip(step);
+  } else {
+    if (on.closest("button, a") && !on.closest(".take.open > button:last-child")) return;
+    const press = shown?.press || (view === "library" && !panel.inert && panel.querySelector(".play"));
+    if (!press) return;
+    if (!event.repeat) press.click();
+  }
   event.preventDefault();
-  playedLast.skip(step);
 });
 
 /** A play button, not yet of anything. */
