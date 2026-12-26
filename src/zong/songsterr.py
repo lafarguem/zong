@@ -71,9 +71,15 @@ def _ask(path: str, timeout: float = 15):
 
 def find(title: str, artist: str | None = None, limit: int = 3) -> list[int]:
     """The songs Songsterr has tabs of under this very title, as it ranks them, this artist's first: the song
-    itself, and other tabs of it (as written for another instrument, say, which have no voice). Raises TabError."""
-    hits = _ask(f"songs?{urlencode({'pattern': f'{artist} {title}' if artist else title, 'size': 20})}")
-    return zong_core.songsterr_found(json.dumps(hits), title, artist)[:limit]
+    itself, and other tabs of it (as written for another instrument, say, which have no voice). Then those by others, as
+    a cover may follow the melody where the artist's own tab doesn't: Songsterr only gives them for the title alone.
+    Raises TabError."""
+    found: list[int] = []
+    for pattern in [f"{artist} {title}", title] if artist else [title]:
+        if len(found) < limit:
+            hits = _ask(f"songs?{urlencode({'pattern': pattern, 'size': 20})}")
+            found += [song for song in zong_core.songsterr_found(json.dumps(hits), title, artist) if song not in found]
+    return found[:limit]
 
 
 def fetch(song_id: int) -> zong_core.SongsterrSong:

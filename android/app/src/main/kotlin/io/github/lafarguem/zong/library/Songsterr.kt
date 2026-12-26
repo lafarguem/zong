@@ -31,10 +31,11 @@ fun read(link: String): String {
 /** A tab laid over a song's recording, and what it's called. */
 class Laid(val source: String, val name: String, val placed: Placed)
 
-/** The first of a song's tabs that follows its melody (`contour`). Null if there's none. */
+/** The first of a song's tabs that follows its melody (`contour`), the artist's first, then others', which Songsterr only gives for the title alone. Null if
+ * there's none. */
 fun findTab(title: String, artist: String?, contour: ByteArray): Laid? =
-    songsterrFound(read("$API/songs?size=20&pattern=${Uri.encode(listOfNotNull(artist, title).joinToString(" "))}"), title, artist).take(MOST)
-        .firstNotNullOfOrNull { try { layTab(it, contour) } catch (_: Unusable) { null } }
+    listOfNotNull(artist?.let { "$it $title" }, title).asSequence().flatMap { songsterrFound(read("$API/songs?size=20&pattern=${Uri.encode(it)}"), title, artist) }
+        .distinct().take(MOST).firstNotNullOfOrNull { try { layTab(it, contour) } catch (_: Unusable) { null } }
 
 /** One of them, by its number: the track named so, or the one that fits. Null if none does. */
 fun layTab(id: Long, contour: ByteArray, track: String? = null): Laid? {

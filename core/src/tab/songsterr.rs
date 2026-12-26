@@ -4,6 +4,7 @@ use super::{Beat, Part, Repeat, Score, Tempo, Track, Unusable, played, unusable}
 use crate::lyrics::words;
 use regex_lite::Regex;
 use serde_json::Value;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 const DRUMS: i64 = 1024; // Songsterr's instrument for a drum kit
 const MOST_TRACKS: usize = 100;
@@ -91,19 +92,22 @@ fn strings(tuning: &Value) -> Option<Vec<i32>> {
     notes.iter().map(|note| note.as_i64().filter(|note| (0..=127).contains(note)).map(|note| note as i32)).collect()
 }
 
-/// The songs, of those Songsterr found, that have this very title, in its order, this artist's first: the song itself, and other
-/// tabs of it (as written for another instrument, say, which have no voice).
+/// The songs, of those Songsterr found, that have this very title, accents aside, in its order, this artist's first: the song itself,
+/// and other tabs of it (as written for another instrument, say, which have no voice). Those who send tabs in sometimes write the
+/// title for the artist, and the artist for the title.
 #[uniffi::export]
 pub fn songsterr_found(answer: &str, title: &str, artist: Option<String>) -> Vec<i64> {
     let answer: Value = serde_json::from_str(answer).unwrap_or_default();
-    let (title, artist) = (words(title), words(&artist.unwrap_or_default()));
-    let said = |value: &Value| words(value.as_str().unwrap_or_default());
+    let plain = |text: &str| words(&text.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>());
+    let (title, artist) = (plain(title), plain(&artist.unwrap_or_default()));
+    let said = |value: &Value| plain(value.as_str().unwrap_or_default());
+    let swapped = |hit: &Value| !artist.is_empty() && said(&hit["artist"]) == title && said(&hit["title"]).windows(artist.len()).any(|part| part == artist);
     let mut same: Vec<(bool, i64)> = answer
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|hit| said(&hit["title"]) == title)
-        .filter_map(|hit| Some((said(&hit["artist"]) != artist, hit["songId"].as_i64()?)))
+        .filter(|hit| said(&hit["title"]) == title || swapped(hit))
+        .filter_map(|hit| Some((said(&hit["artist"]) != artist && !swapped(hit), hit["songId"].as_i64()?)))
         .collect();
     same.sort_by_key(|(another, _)| *another);
     same.into_iter().map(|(_, id)| id).collect()

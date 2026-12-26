@@ -311,6 +311,23 @@ def test_songsterr_is_asked_for_a_songs_tab(monkeypatch):
         songsterr.fetch(27)
 
 
+def test_a_song_is_found_with_its_title_and_artist_swapped_and_by_others_for_its_title_alone(monkeypatch):
+    asked = []
+    swapped = [{"songId": 5, "artist": "L'Homme à la Moto", "title": "Édith Piaf retro"},
+               {"songId": 6, "artist": "L'Homme à la Moto", "title": "Someone"}]
+    alone = [{"songId": 4, "artist": "Florent Pagny", "title": "L'homme a la moto"}, swapped[0]]
+
+    def ask(path, timeout=15):
+        asked.append(path)
+        return alone if len(asked) % 2 == 0 else swapped
+
+    monkeypatch.setattr(songsterr, "_ask", ask)
+    assert songsterr.find("L’homme à la moto", "Edith Piaf") == [5, 4]  # each once, the artist's first
+    assert len(asked) == 2 and "Piaf" in asked[0] and "Piaf" not in asked[1]
+    asked.clear()
+    assert songsterr.find("L’homme à la moto", "Edith Piaf", limit=1) == [5] and len(asked) == 1  # no need for more
+
+
 def test_shed_original_asks_songsterr_before_the_bookmark_and_times_the_lyrics_by_its_notes(harbor, monkeypatch, tone):
     from datetime import datetime
 

@@ -140,6 +140,18 @@ def test_the_notes_follow_a_band_whose_tempo_drifts_and_keep_the_tabs_time_if_it
             assert all(b.start - a.start == pytest.approx(0.5, abs=0.011) for a, b in zip(placed.notes, placed.notes[1:]))
 
 
+def test_a_tab_of_another_version_is_looked_for_further_only_if_its_as_long_as_a_song(tmp_path, rng):
+    # A cover's: 7% slower than the recording, and with an intro 40 s longer.
+    for bars, fits in ((60, True), (20, False)):
+        voice = [[(rng.randrange(57, 70), "Quarter") for _ in range(4)] for _ in range(bars)]
+        [track] = tab.tracks(gp(tmp_path / f"{bars}.gp", {"Singer": [[(None, "Whole")]] * 24 + voice}))
+        was = [(a * 0.93 - 40, b * 0.93 - 40, p - 69 - 5) for a, b, p in notes(track)]
+        placed = tab.place([track], heard(was, 2 * bars + 10))
+        assert (placed is not None) == fits
+        if placed:
+            assert placed.key == -5 and np.median([abs(n.start - a) for n, (a, *_) in zip(placed.notes, was)]) < 0.05
+
+
 def test_a_tab_written_as_fingered_under_a_capo_is_moved_to_the_recordings_key(tmp_path):
     tracks = tab.tracks(gp(tmp_path / "song.gp", song(shift=-3)))
     sung = [(a + 1.0, b + 1.0, p - 69 + 3) for a, b, p in notes(tracks[1])]

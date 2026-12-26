@@ -11,15 +11,23 @@ use crate::{
 };
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex, num_complex::Complex};
 use regex_lite::RegexBuilder;
-use std::{collections::HashSet, ops::Range, sync::Arc};
+use std::{collections::HashSet, ops, sync::Arc};
 
 const GRID: f64 = 0.02; // seconds: tracks are laid over the melody heard this finely
-const MOST_SHIFT: f64 = 30.0; // seconds: how far from the tab's start the recording's may be, either way
-const SLOWEST: f64 = 0.95; // the recording against the tab's tempo, from this…
-const FASTEST: f64 = 1.0501; // …to this…
-const EACH: f64 = 0.002; // …this much apart…
+/// Where a track is looked for in the recording.
+struct Range {
+    slowest: f64, // the recording against the tab's tempo, from this…
+    fastest: f64, // …to this…
+    shift: f64,   // seconds: how far from the tab's start the recording's may be, either way
+    notes: usize, // the fewest a melody has
+}
+const USUAL: Range = Range { slowest: 0.95, fastest: 1.0501, shift: 30.0, notes: 20 };
+// Where no track fits there, as when the tab is of another version: a song's cover, 6% faster than the recording and with an
+// intro 30 s longer, was as clearly its melody (key and tempo were the same all along it). Chance has more places to fall on in
+// there, so a few notes don't do.
+const FURTHER: Range = Range { slowest: 0.9, fastest: 1.1001, shift: 60.0, notes: 100 };
+const EACH: f64 = 0.002; // tempos are tried this much apart…
 const FINER: f64 = 0.0002; // …then this much, around the best
-const FEWEST_NOTES: usize = 20; // of a melody
 const LEAST_SHARE: f64 = 0.2; // of a track's notes on the singer's, for it to be the voice (other tracks: 0.21 at most)
 // How far the voice's best fit stands out from its others (every key and moment), in standard deviations: 10 to 16
 // on 3 songs, where other tracks got 6.6 at most (a synth doubling the voice). A voice whose share is low, as where a
@@ -66,21 +74,13 @@ pub struct Placed {
 #[uniffi::export]
 pub fn place(tracks: Vec<Track>, contour: &[u8], named: Option<String>) -> Result<Option<Placed>, Unusable> {
     let mut seen = HashSet::new();
-    let names = tracks.iter().filter(|track| track.notes.len() >= FEWEST_NOTES && seen.insert(&track.name)).map(|track| track.name.clone()).collect();
-    let mut melodies = asked(&tracks, named)?;
-    melodies.retain(|track| track.notes.len() >= FEWEST_NOTES);
+    let names = tracks.iter().filter(|track| track.notes.len() >= USUAL.notes && seen.insert(&track.name)).map(|track| track.name.clone()).collect();
+    let melodies = asked(&tracks, named)?;
     let sung: Vec<f64> = floats(contour).into_iter().map(f64::from).collect();
-    let Some(over) = Recording::new(&sung, &melodies) else { return Ok(None) };
-    let mut fits: Vec<Fit> = std::thread::scope(|scope| {
-        let found: Vec<_> = melodies
-            .iter()
-            .map(|&track| {
-                let over = &over;
-                scope.spawn(move || over.fit(track))
-            })
-            .collect();
-        found.into_iter().filter_map(|fit| fit.join().expect("it doesn't fail")).collect()
-    });
+    let mut fits = fitting(&melodies, &sung, &USUAL);
+    if fits.is_empty() {
+        fits = fitting(&melodies, &sung, &FURTHER);
+    }
     fits.sort_by(|a, b| b.long.total_cmp(&a.long));
     fits.truncate(fits.iter().take_while(|fit| fit.long >= CLOSE * fits[0].long).count());
     let Some(best) = fits.iter().min_by_key(|fit| role(&fit.track.name)) else { return Ok(None) }; // the longest, of a role
@@ -109,6 +109,22 @@ pub fn place(tracks: Vec<Track>, contour: &[u8], named: Option<String>) -> Resul
         tracks: names,
         words: best.track.words.as_ref().map(|words| words.iter().map(word).collect()),
     }))
+}
+
+/// The tracks that fit what's sung, looked for in there.
+fn fitting<'a>(tracks: &[&'a Track], sung: &[f64], range: &Range) -> Vec<Fit<'a>> {
+    let melodies: Vec<&Track> = tracks.iter().copied().filter(|track| track.notes.len() >= range.notes).collect();
+    let Some(over) = Recording::new(sung, &melodies, range) else { return Vec::new() };
+    std::thread::scope(|scope| {
+        let found: Vec<_> = melodies
+            .iter()
+            .map(|&track| {
+                let over = &over;
+                scope.spawn(move || over.fit(track))
+            })
+            .collect();
+        found.into_iter().filter_map(|fit| fit.join().expect("it doesn't fail")).collect()
+    })
 }
 
 /// How far each of the notes (when it starts, when it ends, its pitch) has to be moved to follow a band whose tempo drifts, and
@@ -228,19 +244,20 @@ struct Fit<'a> {
 type Spectrum = Vec<Complex<f32>>;
 
 /// For each of the 12 notes, when it's sung in the recording, as its Fourier transform.
-struct Recording {
+struct Recording<'r> {
+    range: &'r Range,
     size: usize,
     there: Arc<dyn RealToComplex<f32>>,
     back: Arc<dyn ComplexToReal<f32>>,
     notes: Vec<Spectrum>,
 }
 
-impl Recording {
+impl<'r> Recording<'r> {
     /// None if nothing is sung, or no track is a melody.
-    fn new(sung: &[f64], melodies: &[&Track]) -> Option<Self> {
-        let longest = melodies.iter().filter_map(|track| track.notes.last()).map(|note| note.end).reduce(f64::max)? * FASTEST;
+    fn new(sung: &[f64], melodies: &[&Track], range: &'r Range) -> Option<Self> {
+        let longest = melodies.iter().filter_map(|track| track.notes.last()).map(|note| note.end).reduce(f64::max)? * range.fastest;
         let moments = (sung.len() as f64 * HOP / GRID) as usize;
-        let size = ((longest / GRID) as usize + 2 + moments).max(2 * reach() as usize + 2).next_power_of_two();
+        let size = ((longest / GRID) as usize + 2 + moments).max(2 * range.reach() as usize + 2).next_power_of_two();
         let mut planner = RealFftPlanner::<f32>::new();
         let (there, back) = (planner.plan_fft_forward(size), planner.plan_fft_inverse(size));
         let mut when = vec![vec![0f32; size]; OCTAVE];
@@ -253,12 +270,12 @@ impl Recording {
             }
         }
         let notes = when.iter_mut().map(|when| transform(&*there, when)).collect();
-        any.then_some(Self { size, there, back, notes })
+        any.then_some(Self { range, size, there, back, notes })
     }
 
     fn fit<'a>(&self, track: &'a Track) -> Option<Fit<'a>> {
         let mut best: Option<Fit> = None;
-        let mut take = |stretch: f64, keys: Range<usize>| {
+        let mut take = |stretch: f64, keys: ops::Range<usize>| {
             let (share, shift, key) = self.over(&track.notes, stretch, keys);
             if best.as_ref().is_none_or(|best| share > best.share) {
                 best = Some(Fit { track, share, long: 0.0, shift, key, stretch });
@@ -266,7 +283,7 @@ impl Recording {
             best.as_ref().map_or((stretch, key), |best| (best.stretch, best.key))
         };
         let mut rough = (1.0, 0);
-        for stretch in steps(SLOWEST, FASTEST, EACH) {
+        for stretch in steps(self.range.slowest, self.range.fastest, EACH) {
             rough = take(stretch, 0..OCTAVE);
         }
         for stretch in steps(rough.0 - EACH, rough.0 + EACH, FINER) {
@@ -279,7 +296,7 @@ impl Recording {
 
     /// Where the notes, played `stretch` times as slowly, best fall on the singer's, and moved up by how many semitones (of
     /// `keys`): the share of the time they sound that's on the singer's note, the seconds to move them by, and the semitones.
-    fn over(&self, notes: &[TabNote], stretch: f64, keys: Range<usize>) -> (f64, f64, usize) {
+    fn over(&self, notes: &[TabNote], stretch: f64, keys: ops::Range<usize>) -> (f64, f64, usize) {
         let written = self.written(notes, stretch);
         let (mut top, mut shift, mut best) = (-1.0, 0.0, 0);
         for key in keys {
@@ -288,8 +305,8 @@ impl Recording {
             if most > top {
                 // A singer is silent at the edges of a note (a consonant, a breath), so the notes fall on theirs just
                 // as well a little earlier or later: the middle of where they fall best.
-                let around = |i: usize| (shift_of(i) - shift_of(at)).abs() as f64 <= 0.3 / GRID;
-                let as_well: Vec<f64> = (0..together.len()).filter(|&i| together[i] == most && around(i)).map(|i| shift_of(i) as f64).collect();
+                let around = |i: usize| (self.range.shift_of(i) - self.range.shift_of(at)).abs() as f64 <= 0.3 / GRID;
+                let as_well: Vec<f64> = (0..together.len()).filter(|&i| together[i] == most && around(i)).map(|i| self.range.shift_of(i) as f64).collect();
                 (top, shift, best) = (most, median(&as_well) * GRID, key);
             }
         }
@@ -328,8 +345,8 @@ impl Recording {
         (sum[0].im, sum[self.size / 2].im) = (0.0, 0.0);
         let mut all = self.back.make_output_vec();
         self.back.process(&mut sum, &mut all).expect("both are the size it was made for");
-        let at = |i: usize| shift_of(i).rem_euclid(self.size as i64) as usize;
-        (0..=2 * reach() as usize).map(|i| (all[at(i)] / self.size as f32).round()).collect()
+        let at = |i: usize| self.range.shift_of(i).rem_euclid(self.size as i64) as usize;
+        (0..=2 * self.range.reach() as usize).map(|i| (all[at(i)] / self.size as f32).round()).collect()
     }
 }
 
@@ -343,14 +360,16 @@ fn on_grid(seconds: f64, stretch: f64) -> usize {
     (seconds * stretch / GRID) as usize
 }
 
-fn reach() -> i64 {
-    (MOST_SHIFT / GRID) as i64
-}
+impl Range {
+    fn reach(&self) -> i64 {
+        (self.shift / GRID) as i64
+    }
 
-/// The shifts tried, in moments of the grid: later ones first, from none.
-fn shift_of(i: usize) -> i64 {
-    let i = i as i64;
-    if i <= reach() { i } else { i - 2 * reach() - 1 }
+    /// The shifts tried, in moments of the grid: later ones first, from none.
+    fn shift_of(&self, i: usize) -> i64 {
+        let i = i as i64;
+        if i <= self.reach() { i } else { i - 2 * self.reach() - 1 }
+    }
 }
 
 fn steps(from: f64, to: f64, each: f64) -> impl Iterator<Item = f64> {
