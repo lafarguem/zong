@@ -8,6 +8,7 @@ import uniffi.zong_core.Note
 import uniffi.zong_core.SungLine
 import uniffi.zong_core.TabSyllable
 import uniffi.zong_core.TabWord
+import uniffi.zong_core.asWritten
 import uniffi.zong_core.heardLines
 import uniffi.zong_core.octaves
 import uniffi.zong_core.tabLines
@@ -51,6 +52,8 @@ data class About(val title: String, val name: String, val canSing: Boolean, val 
 class Original private constructor(private val title: String, private val folder: File, val json: JSONObject) {
     /** What's heard in it. Null if that's from another version. */
     val heard: Heard? by lazy { heard(json.getJSONObject("melody")) }
+    /** The same, under its lyrics as written when it has them: what takes are compared with, for the lines shown to be those. */
+    val written: Heard? by lazy { heard?.let { heard -> json.optJSONObject("lyrics")?.optJSONArray("text")?.let { asWritten(it.strings(), heard) } ?: heard } }
     private val pitch: List<Float?> by lazy {
         json.optJSONArray("contour")?.let { all -> (0 until all.length()).map { if (all.isNull(it)) null else all.getDouble(it).toFloat() } }.orEmpty()
     }

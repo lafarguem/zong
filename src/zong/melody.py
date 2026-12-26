@@ -30,7 +30,7 @@ the rate at which lines get misread even when they're sung right.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -80,8 +80,8 @@ class Melody:
 
 
 Line = zong_core.Line  # one of the take's: when it `start`s, its `text`, and how many `cents` its notes are from the melody
-# One of the original's (`line`), as sung in one of the take's, from `start` to `end`. Whisper splits a take into lines its own
-# way, so one of its lines may hold the end of one of the original's and the start of the next.
+# One of the original's (`line`, and its `text`), each time it's sung, from `start` to `end`. Whisper splits a take into lines its
+# own way, so one of its lines may hold the end of one of the original's and the start of the next.
 Sung = zong_core.Passage
 # A take against the song's original: how many semitones the take is played above it (`shift`, 0-11), whether that was
 # read from the chords (`by_instrument`; a cappella, it's the key the voice fits best), the `lines` compared and the original's
@@ -100,6 +100,14 @@ def extract(stems, lines, track) -> Melody:
                   [(round(n.start, 2), round(n.end, 2), round(n.pitch, 3)) for n in heard.notes],
                   None if heard.chords is None else
                   np.frombuffer(heard.chords, "<f4").astype(float).round(3).reshape(-1, 12).tolist())
+
+
+def as_written(text: list[str], original: Melody) -> Melody:
+    """An original under its lyrics as written (`text`, line by line) rather than the lines heard in it, for those to be the
+    ones shown: the words heard stay, each in the line it's written in (core/src/lines.rs), so takes rate the same. As it
+    was, if they aren't this recording's lyrics."""
+    written = zong_core.as_written(text, original.heard())
+    return replace(original, lines=written.lines, words=[(w.text, w.start, w.end, w.line) for w in written.words])
 
 
 def compare(take: Melody, original: Melody) -> Comparison | None:
@@ -143,7 +151,7 @@ def sitting(comparison: Comparison) -> str | None:
 
 
 def furthest(comparison: Comparison) -> list[Line]:
-    """The lines furthest from the melody (FAR_CENTS or more), furthest first: 3 at most."""
+    """The original's lines sung furthest from the melody (FAR_CENTS or more), furthest first: 3 at most."""
     return zong_core.furthest(comparison)
 
 
@@ -156,7 +164,7 @@ def closest(comparison: Comparison) -> list[Line]:
 class History:
     """One of the song's lines, across takes."""
 
-    text: str  # as heard in the original
+    text: str  # as the original has it: as written, if it's given so (as_written())
     lines: list[int]  # the original's lines with these words (a chorus sung the same each time is one line)
     # Where each take sang it, oldest first (None: not compared), against the melody moved to where the rest of that
     # take sits (see history()), in cents: under it if negative.

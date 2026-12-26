@@ -25,7 +25,7 @@ pub use compare::{Comparison, Heard, HeardWord, Limits, Line, Passage, Remark, c
 pub use follow::{Followed, contour, follow, octaves};
 pub use genius::{Guess, Hit, guess, lyrics_in, original, plain_title, same_title, searches};
 pub use instrument::Instrument;
-pub use lines::{SungLine, SungWord, Syllable, TabSyllable, TabWord, heard_lines, tab_lines, written_lines};
+pub use lines::{SungLine, SungWord, Syllable, TabSyllable, TabWord, as_written, heard_lines, tab_lines, written_lines};
 pub use live::{Live, Peaks, Reading, Window, peaks, picture};
 pub use lyrics::{Known, Match, Matches, Said, SaidWord, Unlike, matches, sings_another, sung, sure, words};
 pub use melody::{Melody, Note, Sung};

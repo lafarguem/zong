@@ -6,6 +6,7 @@ import io.github.lafarguem.zong.library.Originals
 import io.github.lafarguem.zong.library.Preparer
 import io.github.lafarguem.zong.library.YouTube
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.content.edit
 import io.github.lafarguem.zong.library.Shared
 import io.github.lafarguem.zong.library.Songs
 import io.github.lafarguem.zong.library.Sorter
@@ -22,6 +23,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+
+private const val SHOWN = 2  // to bump when what's shown of a take changes though it hasn't: those sorted here are rated again
 
 /** What the app is made of. It outlives its window: a take goes on being recorded without it. */
 class Zong : Application() {
@@ -63,6 +66,10 @@ class Zong : Application() {
         sync = Sync(settings, takes, songs, originals, later, sorter, shared, scope)
         sorter.alone = { !sync.there }
         preparer.changed = { sorter.rate(); sync.soon() }
+        if (settings.getInt("shown", 1) != SHOWN) {
+            sorter.rate()
+            settings.edit { putInt("shown", SHOWN) }
+        }
         recorder.end = singing::finish
         recorder.kept = { if (sync.there) sync.soon() else sorter.soon() }
     }

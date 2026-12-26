@@ -7,6 +7,8 @@ from zong import feedback, filing, library as lib, melody, originals as original
 from zong.library import Library, Take
 from zong.listener import Listener
 
+SHOWN = 2  # bump when what's shown of a take changes though it hasn't, for the phone app to get them all again
+
 _rated: dict[Path, tuple[tuple, feedback.Rated | None]] = {}  # a take -> as of when, how it rated
 _sung_along: dict[tuple[Path, str], tuple[int | None, bool]] = {}  # a song -> as of when, and whether it can be
 
@@ -23,7 +25,7 @@ def songs(library: Library, marks: zong_core.Marks, at_once: bool = False) -> li
 def changed(library: Library, title: str) -> dict:
     """What tells a song's takes, and its original, from what they were before a change: the phone app only gets those again."""
     takes = [(path.name, path.stat().st_mtime_ns) for path in library.songs().get(title, [])]
-    return {"takes_changed": hashlib.sha256(repr(takes).encode()).hexdigest()[:16],
+    return {"takes_changed": hashlib.sha256(repr((SHOWN, takes)).encode()).hexdigest()[:16],
             "original_changed": library.original_changed(title)}
 
 
@@ -126,7 +128,7 @@ def _lines(comparisons: list[melody.Comparison], original: lib.Original | None, 
     """Each line of the song, as the latest takes compared with its original sang it."""
     if not comparisons:
         return []
-    histories = melody.history(comparisons, original.melody)
+    histories = melody.history(comparisons, original.written)
     off = {id(h) for h in melody.often_off(histories, most=len(histories))}
     close = {id(h) for h in melody.closest_across(histories)}
     return [{"text": h.text, "off": f"{h.distance:.0f}¢", "lean": feedback.lean(h.typical), "takes": len(h.compared),

@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
+from functools import cached_property
 from pathlib import Path
 
 from mutagen import MutagenError
@@ -24,7 +25,7 @@ from mutagen.id3 import ID3, TALB, TDRC, TIT2, TXXX, ID3NoHeaderError
 from mutagen.mp4 import MP4, AtomDataType, MP4FreeForm
 
 from zong import audio, files, zong_core
-from zong.melody import Melody
+from zong.melody import Melody, as_written
 from zong.rating import Metrics
 
 UNSORTED = "Unsorted"
@@ -86,6 +87,13 @@ class Original:
     voice: Path | None = None
     tab: dict | None = None  # its melody as a tab writes it, laid over the recording (set_tab()), to sing along to
     lyrics: dict | None = None  # its lyrics as written, timed in the recording (set_lyrics()); None: not looked for
+
+    @cached_property
+    def written(self) -> Melody | None:
+        """Its melody under its lyrics as written, when it has them: what takes are compared with, for the lines shown to be
+        those, not the ones Whisper heard."""
+        text = (self.lyrics or {}).get("text")
+        return as_written(text, self.melody) if text and self.melody else self.melody
 
     @property
     def sung_along(self) -> bool:

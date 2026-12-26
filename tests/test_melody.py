@@ -202,6 +202,42 @@ def test_a_line_heard_as_two_of_the_originals_is_split_between_them():
     assert c.sung[1].start == merged.words[len(words(LINES[0]))][1]  # the first word of the original's 2nd line
 
 
+def test_the_lines_shown_are_those_written_not_those_heard():
+    # Whisper splits the original in its own way (all of it two lines), and mishears a word of each line, in it and in the take.
+    def misheard(word):
+        return "xyzzy" if word in {words(line)[1] for line in LINES} else word
+
+    heard = sing(hear=misheard)
+    heard = Melody(["what it heard", "and then"], [(*w[:3], int(w[3] > 2)) for w in heard.words], heard.notes, heard.chords)
+    written = melody.as_written(LINES, heard)
+    assert written.lines == LINES and [w[3] for w in written.words] == [w[3] for w in ORIGINAL.words]
+
+    take = lines_off({1: 12, 3: -100}, hear=misheard)
+    take.lines = ["misheard"] * len(LINES)
+    c, as_heard = melody.compare(take, written), melody.compare(take, heard)
+    assert (c.typical, c.lean, c.shift) == (as_heard.typical, as_heard.lean, as_heard.shift)  # it rates the same
+    assert [line.text for line in melody.furthest(c)] == [LINES[3]]
+    assert {line.text for line in melody.closest(c)} <= set(LINES)
+    assert [h.text for h in melody.history([c], written)] == LINES
+
+
+def test_lyrics_that_arent_the_recordings_arent_shown():
+    assert melody.as_written(["something else entirely", "that nobody ever sang here"], ORIGINAL) == ORIGINAL
+
+
+def test_lines_sung_in_another_order_than_written_are_found():
+    written = melody.as_written([LINES[k] for k in (0, 2, 1, 3, 4, 5)], ORIGINAL)
+    assert [written.lines[w[3]] for w in written.words] == [LINES[w[3]] for w in ORIGINAL.words]
+
+
+def test_a_line_the_take_was_split_in_is_shown_once():
+    take = sing(tune=[TUNE[0], [note - 1 for note in TUNE[1]], *TUNE[2:]])
+    half = next(i for i, w in enumerate(take.words) if w[3] == 1) + 3
+    take.words = [(*w[:3], w[3] + (i >= half)) for i, w in enumerate(take.words)]
+    take.lines = [*take.lines, ""]
+    assert [line.text for line in melody.furthest(melody.compare(take, ORIGINAL))] == [LINES[1]]
+
+
 def test_the_lines_closest_to_the_melody_are_pointed_out_too():
     c = melody.compare(lines_off({0: 30, 1: 12, 2: -5, 3: -100, 4: 40, 5: 18}), ORIGINAL)
     assert [(line.text, round(line.cents)) for line in melody.closest(c)] == [(LINES[2], -5), (LINES[1], 12),

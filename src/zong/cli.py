@@ -658,7 +658,7 @@ LINES_AGAINST = ("Each line against the melody moved to where the rest of its ta
 
 def _lines_summary(song: str, comparisons: list[melody.Comparison], original: lib.Original) -> None:
     """The song's lines often off the melody in the latest takes, and those closest to it."""
-    histories = melody.history(comparisons, original.melody)
+    histories = melody.history(comparisons, original.written)
     off, close = melody.often_off(histories), melody.closest_across(histories)
     console.print(f"[bold]Line by line[/bold], {_takes_compared(len(comparisons))} with the melody:")
     if off:
@@ -705,7 +705,7 @@ def _song_compared(songs: Library, song: str) -> tuple[list[tuple[int, Take, mel
 def _show_lines(songs: Library, song: str, marks: zong_core.Marks) -> None:
     """How each of the song's lines went in the latest takes compared with its original's melody."""
     compared, original = _song_compared(songs, song)
-    histories = melody.history([c for _, _, c in compared], original.melody)
+    histories = melody.history([c for _, _, c in compared], original.written)
     off = {id(h) for h in melody.often_off(histories, most=len(histories))}
     close = {id(h) for h in melody.closest_across(histories)}
     first, last = compared[0][0], compared[-1][0]

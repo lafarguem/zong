@@ -46,10 +46,12 @@ pub struct Line {
     pub cents: f64,
 }
 
-/// One of the original's lines, as sung in one of the take's.
+/// One of the original's lines, each time the take sings it, however the take's own were split.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct Passage {
     pub line: u32,
+    /// As the original has it: as written, if it's given so (as_written()).
+    pub text: String,
     pub start: f64,
     pub end: f64,
     pub cents: f64,
@@ -96,7 +98,7 @@ pub fn limits() -> Limits {
     Limits { far_cents: FAR, close_cents: CLOSE, match_score: MATCH_SCORE, suggested_score: SUGGESTED_SCORE, suggested: SUGGESTED, fewest_words: FEWEST_WORDS }
 }
 
-/// The lines furthest from the melody (60 cents or more), the furthest first.
+/// The original's lines sung furthest from the melody (60 cents or more), the furthest first.
 #[uniffi::export]
 pub fn furthest(comparison: &Comparison) -> Vec<Line> {
     standing_out(comparison, |off| off >= FAR, |a, b| b.total_cmp(a))
@@ -109,7 +111,8 @@ pub fn closest(comparison: &Comparison) -> Vec<Line> {
 }
 
 fn standing_out(comparison: &Comparison, keep: impl Fn(f64) -> bool, order: impl Fn(&f64, &f64) -> std::cmp::Ordering) -> Vec<Line> {
-    let mut lines: Vec<Line> = comparison.lines.iter().filter(|line| keep(line.cents.abs())).cloned().collect();
+    let line = |sung: &Passage| Line { start: sung.start, text: sung.text.clone(), cents: sung.cents };
+    let mut lines: Vec<Line> = comparison.sung.iter().filter(|sung| keep(sung.cents.abs())).map(line).collect();
     lines.sort_by(|a, b| order(&a.cents.abs(), &b.cents.abs()));
     lines.truncate(MOST);
     lines
@@ -177,20 +180,13 @@ pub fn compare(take: &Heard, original: &Heard) -> Option<Comparison> {
         return None;
     }
 
-    let both = |&(word, other, _): &(usize, usize, f64)| (take.words[word].line, original.words[other].line);
-    let mut order = Vec::new();
-    for lines in compared.iter().map(both) {
-        if !order.contains(&lines) {
-            order.push(lines);
-        }
-    }
+    // One is sung again once its words start over.
+    let again = |one: &(usize, usize, f64), next: &(usize, usize, f64)| original.words[one.1].line != original.words[next.1].line || next.1 < one.1;
     let mut sung = Vec::new();
-    for lines in order {
-        let notes: Vec<_> = compared.iter().filter(|note| both(note) == lines).collect();
-        if notes.len() >= FEWEST_NOTES {
-            let (first, last) = (notes.iter().map(|n| n.0).min()?, notes.iter().map(|n| n.0).max()?);
-            sung.push(Passage { line: lines.1, start: take.words[first].start, end: take.words[last].end, cents: typical_of(&notes) });
-        }
+    for notes in compared.chunk_by(|one, next| !again(one, next)).filter(|notes| notes.len() >= FEWEST_NOTES) {
+        let (first, last, line) = (notes[0].0, notes[notes.len() - 1].0, original.words[notes[0].1].line);
+        let text = original.lines.get(line as usize).cloned().unwrap_or_default();
+        sung.push(Passage { line, text, start: take.words[first].start, end: take.words[last].end, cents: typical_of(&notes.iter().collect::<Vec<_>>()) });
     }
     let cents: Vec<f64> = lines.iter().map(|line| line.cents).collect();
     let typical = median(&cents.iter().map(|x| x.abs()).collect::<Vec<_>>());
@@ -275,7 +271,7 @@ enum Move {
 }
 
 /// Where a line fits best (Smith-Waterman): the same word scores up to 2, another one -1, and so does leaving one out.
-fn place(alike: &[&[f64]]) -> Vec<(usize, usize)> {
+pub fn place(alike: &[&[f64]]) -> Vec<(usize, usize)> {
     let long = alike.first().map_or(0, |row| row.len());
     let mut score = vec![vec![0.0; long + 1]; alike.len() + 1];
     let mut moves = vec![vec![Move::Stop; long + 1]; alike.len() + 1];

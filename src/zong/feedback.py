@@ -31,7 +31,7 @@ def rated(metrics: rating.Metrics | None, sung: melody.Melody | None, original: 
     """None for a take not rated yet."""
     if metrics is None:
         return None
-    return Rated(metrics, melody.compare(sung, original.melody) if original and sung else None)
+    return Rated(metrics, melody.compare(sung, original.written) if original and original.written and sung else None)
 
 
 def original_of(songs: Library, song: str, listener: Listener) -> lib.Original | None:

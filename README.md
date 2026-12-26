@@ -373,6 +373,9 @@ Closest to it:
   “the lanterns swing above the harbor wall”  typically 24¢ off · within 20¢ in 2 of 7 takes
 ```
 
+The lines shown, there and for each take, are the song's as Genius writes them. Without lyrics from Genius (or when they aren't
+what's sung in the original), they're those heard in the original.
+
 `zong progress harbor --lines` shows every line: how far from the melody it's typically sung, either way, and
 where, and how each take sang it. A line is said to be often off when it's typically 50¢ or more from the
 melody, and on that side in 7 of 10 of the takes that sang it; lines are only judged once 3 takes have sung them.

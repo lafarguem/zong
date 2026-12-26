@@ -2,7 +2,7 @@
 //! its notes, or as the lyrics are written (src/zong/along.py tells how they were tried).
 
 use crate::{
-    compare::{Heard, likeness},
+    compare::{Heard, HeardWord, likeness, place},
     lyrics::words,
     rating::hundredths,
 };
@@ -172,6 +172,51 @@ pub fn written_lines(text: Vec<String>, heard: &Heard, sung: Vec<TabWord>) -> Op
         }
         by_ear.extend(rushed);
     }
+}
+
+/// What's heard in a song's original, under its lyrics as written: each word heard is in the line of the written word it is. One
+/// that's none of them, misheard, is in the line of the word written where it is between those around it. A line mostly made of
+/// those is looked for on its own, as they may be sung in another order than they're written. As it was heard, if they aren't this
+/// recording's lyrics.
+#[uniffi::export]
+pub fn as_written(text: Vec<String>, heard: &Heard) -> Heard {
+    let theirs: Vec<Written> = text.iter().enumerate().flat_map(|(line, text)| words(text).into_iter().map(move |word| Written { word, line })).collect();
+    let pairs = same_words(&theirs.iter().map(|w| w.word.as_str()).collect::<Vec<_>>(), &heard.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>());
+    if pairs.is_empty() || (pairs.len() as f64) < MIN_HEARD * heard.words.len() as f64 {
+        return heard.clone();
+    }
+    let written_as = |j: usize| -> usize {
+        let next = pairs.partition_point(|&(_, k)| k < j);
+        match (next.checked_sub(1).map(|k| pairs[k]), pairs.get(next).copied()) {
+            (_, Some((i, k))) if k == j => i,
+            (Some((i, k)), Some((after, until))) if after > i + 1 => i + 1 + (2 * (j - k) - 1) * (after - i - 1) / (2 * (until - k - 1)),
+            // Nothing's written there: it goes with the word it was heard in one line with.
+            (Some((_, k)), Some((after, until))) if heard.words[k].line != heard.words[j].line && heard.words[until].line == heard.words[j].line => after,
+            (Some((i, k)), None) => (i + j - k).min(theirs.len() - 1),
+            (Some((i, _)), _) => i,
+            (None, Some((i, k))) => i.saturating_sub(k - j),
+            (None, None) => unreachable!("there are pairs"),
+        }
+    };
+    let mut places: Vec<usize> = (0..heard.words.len()).map(written_as).collect();
+    let mut from = 0;
+    for line in heard.words.chunk_by(|one, next| one.line == next.line) {
+        let here = from..from + line.len();
+        from = here.end;
+        let matched = pairs.iter().filter(|(_, j)| here.contains(j)).count();
+        if 2 * matched >= line.len() {
+            continue;
+        }
+        let alike: Vec<Vec<f64>> = line.iter().map(|word| theirs.iter().map(|other| likeness(&word.text, &other.word)).collect()).collect();
+        let found = place(&alike.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        if found.len() > matched {
+            for (j, at) in places[here].iter_mut().enumerate() {
+                *at = found[found.partition_point(|&(k, _)| k <= j).saturating_sub(1)].1; // with the last one before it, or the first
+            }
+        }
+    }
+    let words = heard.words.iter().zip(places).map(|(word, i)| HeardWord { line: theirs[i].line as u32, ..word.clone() }).collect();
+    Heard { lines: text, words, ..heard.clone() }
 }
 
 struct Timing<'a> {
