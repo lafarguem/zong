@@ -1,5 +1,6 @@
 package io.github.lafarguem.zong.ui
 
+import androidx.compose.runtime.State
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -156,12 +157,15 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
     }
 }
 
+/** Goes to `to`, red, with its echoes behind it: they set off together, and the red gets there first. */
+@Composable fun echoing(to: Int): List<Pair<State<Float>, Color>> = listOf(220f to colors.echo3, 400f to colors.echo2, 900f to colors.hot).map { (stiffness, color) ->
+    animateFloatAsState(to.toFloat(), spring(Spring.DampingRatioNoBouncy, stiffness), label = "mark") to color
+}
+
 /** The bar over the icon of the tab you're on: it slides there from the one before, its echoes behind it. */
 @Composable private fun Modifier.mark(tab: Tab, recording: Boolean): Modifier {
     val colors = colors
-    val marks = listOf(220f to colors.echo3, 400f to colors.echo2, 900f to colors.hot).map { (stiffness, color) ->
-        animateFloatAsState(tab.ordinal.toFloat(), spring(Spring.DampingRatioNoBouncy, stiffness), label = "mark") to color
-    }
+    val marks = echoing(tab.ordinal)
     return drawBehind {
         val (each, long) = size.width / Tab.entries.size to 56.dp.toPx()
         for ((at, color) in marks) drawRect(if (recording) colors.fg else color, Offset((at.value + 0.5f) * each - long / 2, 0f), Size(long, 4.dp.toPx()))

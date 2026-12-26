@@ -1,5 +1,6 @@
 package io.github.lafarguem.zong.ui
 
+import androidx.compose.foundation.layout.heightIn
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +66,7 @@ enum class Adjusting(val title: String) { Ratings("Ratings"), Token("Genius toke
     val sync = app.sync
     var leaving by remember { mutableStateOf(false) }  // the Mac: it's asked again
     LaunchedEffect(leaving) { if (leaving) { delay(6000); leaving = false } }
-    Text("Settings", Type.page, modifier = Modifier.padding(bottom = 16.dp))
+    Text("Settings", Type.page, modifier = Modifier.padding(top = 9.dp, bottom = 16.dp))  // as high as the Library's
     Setting("Your Mac", when {
         leaving -> "Its songs and recordings go from this phone. Takes it hasn't sorted yet stay."
         sync.link == null -> "Not paired"
@@ -110,7 +111,7 @@ enum class Adjusting(val title: String) { Ratings("Ratings"), Token("Genius toke
 
 @Composable private fun Setting(name: String, value: String, action: @Composable () -> Unit = {}) {
     val line = colors.line
-    Row(Modifier.fillMaxWidth().drawBehind { drawRect(line, Offset(0f, size.height - 1), Size(size.width, 1f)) }.padding(vertical = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().drawBehind { drawRect(line, Offset(0f, size.height - 1), Size(size.width, 1f)) }.heightIn(min = 72.dp).padding(vertical = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(name, Type.strong); Text(value, Type.small, colors.dim) }
         action()
     }

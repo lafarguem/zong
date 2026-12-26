@@ -1,5 +1,15 @@
 package io.github.lafarguem.zong.ui
 
+import kotlin.math.abs
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
@@ -68,7 +78,7 @@ val CLEAR = 64.dp  // the top of the screen, where a finger may not be felt: wha
 
 /** Goes back, from the top left of a page that's within another. */
 @Composable fun Back(modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Box(modifier.offset(x = (-14).dp).size(44.dp).tap(onClick = onClick).semantics { contentDescription = "Back" }, Alignment.Center) { Icon(Icons.Back, colors.fg, 22.dp) }
+    Box(modifier.width(30.dp).wrapContentWidth(Alignment.Start, unbounded = true).offset(x = (-14).dp).size(44.dp).tap(onClick = onClick).semantics { contentDescription = "Back" }, Alignment.Center) { Icon(Icons.Back, colors.fg, 22.dp) }
 
 /** Something to know, and what can be done about it, in a drawer. */
 @Composable fun Notice(title: String, text: String, below: Dp, action: String? = null, act: () -> Unit = {}, onClosed: () -> Unit) = Drawer(below, true, onClosed, {}) {
@@ -84,6 +94,25 @@ fun Modifier.adjustable(name: String, at: Float, to: (Float) -> Unit) = semantic
     contentDescription = name
     progressBarRangeInfo = ProgressBarRangeInfo(at.coerceIn(0f, 1f), 0f..1f)
     setProgress { to(it.coerceIn(0f, 1f)); true }
+}
+
+/** A few words to pick one from. A line is under it, and slides there from the one before, as the bar over the icons does. */
+@Composable fun <T> Segments(options: List<T>, picked: T, name: (T) -> String, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
+    val spans = remember(options) { mutableStateListOf(*Array(options.size) { 0f to 0f }) }  // where each starts, and how wide it is
+    val marks = echoing(options.indexOf(picked))
+    Row(modifier.fillMaxWidth().drawBehind {
+        for ((at, color) in marks) {
+            val from = at.value.toInt().coerceIn(options.indices)
+            val (a, b) = spans[from] to spans[minOf(from + 1, options.lastIndex)]
+            val share = at.value - from
+            drawRect(color, Offset(lerp(a.first, b.first, share), center.y + 14.dp.toPx()), Size(lerp(a.second, b.second, share), 2.dp.toPx()))
+        }
+    }, Arrangement.spacedBy(20.dp, Alignment.End)) {
+        for ((i, one) in options.withIndex()) Box(Modifier.alignBy(FirstBaseline).onPlaced { spans[i] = it.positionInParent().x to it.size.width.toFloat() }
+            .heightIn(min = 44.dp).tap { onPick(one) }.semantics { selected = one == picked }, Alignment.Center) {
+            Text(name(one), Type.small.copy(fontWeight = FontWeight(600)), lerp(colors.dim, colors.fg, (1 - abs(marks.last().first.value - i)).coerceIn(0f, 1f)))
+        }
+    }
 }
 
 /** Words to tap, underlined. */

@@ -1,5 +1,6 @@
 package io.github.lafarguem.zong.ui
 
+import androidx.compose.foundation.layout.heightIn
 import android.Manifest
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -34,9 +35,9 @@ private val limits = tunerLimits()
 private fun advice(cents: Double): String {
     if (abs(cents) <= limits.inTuneCents) return "In tune"
     val (way, side) = if (cents < 0) "Tune up ↑" to "flat" else "Tune down ↓" to "sharp"
-    if (abs(cents) < 100) return "$way ${abs(cents).roundToInt()}¢ $side"
+    if (abs(cents) < 100) return "$way\n${abs(cents).roundToInt()}¢ $side"
     val away = (abs(cents) / 100).roundToInt()
-    return "$way $away semitone${if (away == 1) "" else "s"} $side"
+    return "$way\n$away semitone${if (away == 1) "" else "s"} $side"
 }
 
 @Composable private fun Tuned.color() = if (abs(cents) <= limits.inTuneCents) colors.ok else if (abs(cents) <= limits.nearCents) colors.near else colors.far
@@ -61,7 +62,7 @@ private fun advice(cents: Double): String {
             } else if (reading == null) Text("Pluck a string…", Type.title, colors.dim)
             else {
                 Text(strings[reading.string.toInt()], Type.huge, reading.color(), lines = 1)
-                Text(advice(reading.cents), Type.title, reading.color())
+                Text(advice(reading.cents), Type.title, reading.color(), Modifier.heightIn(min = 66.dp))  // two lines, so the note stays where it is
             }
         }
         val (track, middle) = colors.line to colors.fg

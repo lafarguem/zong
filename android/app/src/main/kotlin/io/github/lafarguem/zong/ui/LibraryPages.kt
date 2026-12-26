@@ -1,5 +1,11 @@
 package io.github.lafarguem.zong.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlin.math.abs
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.animation.core.Animatable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -18,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,7 +33,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.text.drawText
@@ -45,14 +49,12 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -63,7 +65,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
@@ -93,9 +94,10 @@ import kotlinx.coroutines.launch
 /** Your songs and your takes, side by side: swipe from one to the other, or tap its name. */
 @Composable private fun Lists(app: Zong, places: Places, lists: PagerState, scrolls: List<LazyListState>) = Column(Modifier.fillMaxSize()) {
     val scope = rememberCoroutineScope()
+    val at by remember { derivedStateOf { lists.currentPage + lists.currentPageOffsetFraction } }
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = EDGE), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
         for ((page, name) in listOf("Songs", "Takes").withIndex()) Box(Modifier.fillMaxHeight().tap { scope.launch { lists.animateScrollToPage(page) } }, Alignment.Center) {
-            Text(name, Type.page, if (page == lists.targetPage) colors.fg else colors.dim)
+            Text(name, Type.page, lerp(colors.dim, colors.fg, (1 - abs(at - page)).coerceIn(0f, 1f)))  // it follows the finger
         }
         Box(Modifier.weight(1f).offset(x = 11.dp), Alignment.CenterEnd) {
             if (lists.targetPage == 0) Box(Modifier.size(46.dp).tap { places.original = Adding(null) }.semantics { contentDescription = "Add a song" }, Alignment.Center) { Icon(Icons.Plus, colors.fg, 24.dp) }
@@ -236,6 +238,37 @@ private fun which(song: Song, headline: Filed) = when {
     else -> "Latest on your own"
 }
 
+/** Where each of these takes is on the graph: from 0 to 1 across, and from -1, the lowest it goes, to 1. */
+private fun places(rated: List<Filed>): Map<String, Offset> {
+    val (least, most) = rated.minOf { it.rated.overall!! } to rated.maxOf { it.rated.overall!! }
+    val reach = maxOf(1.5, (most - least) / 2)
+    return rated.withIndex().associate { (i, take) ->
+        take.file to Offset(if (rated.size == 1) 0.5f else i / (rated.size - 1f), ((take.rated.overall!! - (least + most) / 2) / reach).toFloat())
+    }
+}
+
+/** The graph as it goes from the takes it `had` to those it has: one that's on both moves, one that's only on either leaves the line, or joins it. */
+private class Change(takes: List<Filed>, private val had: Map<String, Offset>?, private val has: Map<String, Offset>) {
+    val share = Animatable(if (had == null) 1f else 0f)
+    private val line = takes.map(Filed::file).filter { it in has || had != null && it in had }
+    private val from = on(had ?: has)
+    private val to = on(has)
+
+    /** Where each would be on the line of `these`, those it doesn't have too: between the one before and the one after. */
+    private fun on(these: Map<String, Offset>): Map<String, Offset> = line.withIndex().associate { (i, file) ->
+        val before = (i downTo 0).firstOrNull { line[it] in these }
+        val after = (i..line.lastIndex).firstOrNull { line[it] in these }
+        val (a, b) = these[line[before ?: after!!]]!! to these[line[after ?: before!!]]!!
+        file to if (before == null || after == null || before == after) a else lerp(a, b, (i - before) / (after - before).toFloat())
+    }
+
+    fun place(file: String): Offset = lerp(from[file]!!, to[file]!!, share.value)
+    fun drawn(): List<Offset> = (if (share.value < 1f) line else line.filter { it in has }).map { place(it) }
+    /** How much of a take is seen: one that wasn't there appears. */
+    fun seen(file: String) = if (had == null || file in had) 1f else share.value.coerceIn(0f, 1f)
+    fun now(): Map<String, Offset> = has.keys.associateWith { place(it) }
+}
+
 /** How it rates, beside how its takes did: a line, with a diamond for those sung along. Touched, it says how the take nearest rated:
  * tapping that again opens it. */
 @Composable private fun Ratings(song: Song, kind: Kind, onKind: (Kind) -> Unit, modifier: Modifier, onOpen: (Filed) -> Unit) {
@@ -246,6 +279,9 @@ private fun which(song: Song, headline: Filed) = when {
     val headline = rated.lastOrNull() ?: return
     val shown = headline.rated.overall!!
     if (every.size < 2) return Text(outOfTen(shown), Type.figure, modifier = modifier)
+    val last = remember { arrayOfNulls<Change>(1) }
+    val change = remember(rated) { Change(every, last[0]?.now(), places(rated)).also { last[0] = it } }
+    LaunchedEffect(change) { change.share.animateTo(1f, spring(Spring.DampingRatioNoBouncy, 300f)) }
     val (dim, hot, bg) = Triple(colors.dim, colors.hot, colors.bg)
     val (fg, rule) = colors.fg to colors.line
     val (written, said) = rememberTextMeasurer() to Type.strong.copy(color = colors.fg, fontFeatureSettings = "tnum")
@@ -261,19 +297,17 @@ private fun which(song: Song, headline: Filed) = when {
             }
             Canvas(Modifier.weight(1f).height(128.dp).semantics { contentDescription = "Ratings" }.pointerInput(rated) { detectTapGestures { at -> nearest(at.x).let { if (it == touched) onOpen(it) else touched = it } } }
                 .pointerInput(rated) { detectHorizontalDragGestures { event, _ -> event.consume(); touched = nearest(event.position.x) } }) {
-                val (least, most) = rated.minOf { it.rated.overall!! } to rated.maxOf { it.rated.overall!! }
-                val reach = maxOf(1.5, (most - least) / 2)
                 val edge = 8.dp.toPx()
                 val top = 24.dp.toPx()  // what's said of the one touched is over them
-                fun place(take: Filed) = Offset(if (rated.size == 1) size.width / 2 else edge + (size.width - 2 * edge) * rated.indexOf(take) / (rated.size - 1),
-                    ((size.height + top) / 2 - ((size.height - top) / 2 - edge) * (take.rated.overall!! - (least + most) / 2) / reach).toFloat())
+                fun Offset.here() = Offset(edge + (size.width - 2 * edge) * x, (size.height + top) / 2 - ((size.height - top) / 2 - edge) * y)
+                fun place(take: Filed) = change.place(take.file).here()
                 touched?.let { take ->
                     val (x, score) = place(take).x to written.measure(outOfTen(take.rated.overall!!), said)
                     drawLine(rule, Offset(x, top), Offset(x, size.height), 2.dp.toPx())
                     drawText(score, topLeft = Offset((x - score.size.width / 2).coerceIn(0f, size.width - score.size.width), 0f))
                 }
                 val path = Path()
-                rated.map(::place).forEachIndexed { i, at -> if (i == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y) }
+                change.drawn().map { it.here() }.forEachIndexed { i, at -> if (i == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y) }
                 drawPath(path, dim, style = Stroke(2.dp.toPx()))
                 fun shape(take: Filed, radius: Dp) = Path().apply {
                     val (at, along) = place(take) to (mixed && take.sungAlong)
@@ -282,19 +316,16 @@ private fun which(song: Song, headline: Filed) = when {
                     else addOval(Rect(at, r))
                 }
                 for (take in rated) {
-                    if (take == headline) drawPath(shape(take, 6.dp), hot)
+                    val seen = change.seen(take.file)
+                    if (take == headline) drawPath(shape(take, 6.dp), hot, seen)
                     else if (rated.size <= 14 || (mixed && take.sungAlong)) shape(take, if (rated.size <= 14) 4.dp else 2.dp).let {
-                        drawPath(it, bg)
-                        drawPath(it, dim, style = Stroke(2.dp.toPx()))
+                        drawPath(it, bg, seen)
+                        drawPath(it, dim, seen, Stroke(2.dp.toPx()))
                     }
                 }
                 touched?.let { drawPath(shape(it, 6.dp), fg) }
             }
         }
-        if (mixed) Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(20.dp, Alignment.End)) {
-            for (one in Kind.entries) Box(Modifier.heightIn(min = 44.dp).tap { onKind(one) }.semantics { selected = one == kind }, Alignment.Center) {
-                Text(one.said, Type.small.copy(fontWeight = FontWeight(600)), if (one == kind) colors.fg else colors.dim)
-            }
-        }
+        if (mixed) Segments(Kind.entries, kind, Kind::said, Modifier.padding(top = 4.dp), onKind)
     }
 }
