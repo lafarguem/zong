@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity(), May {
     override fun onStart() {
         super.onStart()
         app.sync.start()
+        app.news.look()
     }
 
     override fun onStop() {

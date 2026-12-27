@@ -1,9 +1,14 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 val ndk = "28.2.13676358"
+val number = Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)"""").find(providers.fileContents(rootProject.layout.projectDirectory.file("../pyproject.toml")).asText.get())!!
+    .groupValues.drop(1).map(String::toInt)  // Zong's, on the Mac as on the phone
+val key = File(System.getProperty("user.home"), ".android/zong.properties")  // what releases are signed with: it's only on the Mac they're made on
 val onMac = System.getProperty("os.name").startsWith("Mac")  // it's built on Linux too (checks.yml)
 
 android {
@@ -14,23 +19,31 @@ android {
         applicationId = "io.github.lafarguem.zong"
         minSdk = 35
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = number.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch }
+        versionName = number.joinToString(".")
         ndk { abiFilters += "arm64-v8a" }
-        externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_static") } }  // in a debug build too: it would take forever
+        externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }  // in a debug build too: it would take forever
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }
     buildFeatures { compose = true }
     packaging { jniLibs {  // yt-dlp's Python is run from its file
         useLegacyPackaging = true
+        excludes += listOf("**/libggml-cpu-android_armv9*.so", "**/libparakeet.so")  // for processors none of this was tried on, which run the one for 8.6 too; and what listens to speech in another way
         keepDebugSymbols += "**/libpython.zip.so"  // it isn't a library
     } }
     testOptions { unitTests {
         isReturnDefaultValues = true  // Android's log says nothing
         all { it.systemProperty("jna.library.path", rootProject.file("../core/target/release").path) }  // the core, built for this computer
     } }
+    val signing = if (key.exists()) signingConfigs.create("zong") {
+        val said = Properties().apply { key.reader().use(::load) }
+        storeFile = key.resolveSibling(said.getProperty("file"))
+        storePassword = said.getProperty("password")
+        keyAlias = "zong"
+        keyPassword = said.getProperty("password")
+    } else signingConfigs.getByName("debug")
     buildTypes {
-        release { signingConfig = signingConfigs.getByName("debug") }  // it's only ever installed from this Mac
+        release { signingConfig = signing }
         debug { applicationIdSuffix = ".test" }  // beside the real one, with a library of its own
     }
 }
@@ -52,7 +65,7 @@ abstract class Core : DefaultTask() {
         fun cargo(vararg asked: String) = run.exec {
             workingDir = folder
             environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", linker.get())
-            environment("RUSTFLAGS", "")
+            environment("RUSTFLAGS", "--remap-path-prefix=${System.getProperty("user.home")}=~")  // what's compiled says where it was: not whose Mac it was on
             if (built.get().endsWith(".so") && "--target" !in asked)  // on Linux, stripping it takes the names the bindings are read from
                 environment("CARGO_PROFILE_RELEASE_STRIP", "false")
             commandLine(cargo.get(), *asked)

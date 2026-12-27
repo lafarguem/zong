@@ -7,6 +7,7 @@ import io.github.lafarguem.zong.library.Take
 import io.github.lafarguem.zong.library.Coming
 import android.app.Application
 import io.github.lafarguem.zong.library.Later
+import io.github.lafarguem.zong.library.News
 import io.github.lafarguem.zong.library.Originals
 import io.github.lafarguem.zong.library.Preparer
 import io.github.lafarguem.zong.library.YouTube
@@ -37,6 +38,7 @@ private const val SHOWN = 2  // to bump when what's shown of a take changes thou
 class Zong : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val undo = Undo(scope)
+    lateinit var news: News private set
     lateinit var takes: Takes private set
     lateinit var originals: Originals private set
     lateinit var youtube: YouTube private set
@@ -57,6 +59,7 @@ class Zong : Application() {
     override fun onCreate() {
         super.onCreate()
         val settings = getSharedPreferences("settings", MODE_PRIVATE)
+        news = News(packageManager.getPackageInfo(packageName, 0).versionName!!, settings, scope)
         takes = Takes(filesDir.resolve("takes"), undo::hides)
         originals = Originals(filesDir.resolve("originals"))
         val later = Later(filesDir.resolve("later.json"))

@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -206,6 +208,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
                 val on = tab == places.tab
                 Box(Modifier.weight(1f).fillMaxHeight().tap { go(tab) }.semantics { contentDescription = tab.name }, Alignment.Center) {
                     Icon(tab.icon, if (on) colors.fg else colors.dim, 30.dp)
+                    if (tab == Tab.Settings && app.news.unseen) Box(Modifier.offset(18.dp, (-13).dp).size(8.dp).background(colors.hot, CircleShape))
                 }
             }
         }

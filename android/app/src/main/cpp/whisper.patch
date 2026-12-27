@@ -2,14 +2,16 @@ diff --git a/src/whisper.cpp b/src/whisper.cpp
 index 0336bf7..ac4d297 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -2409,6 +2409,13 @@ static bool whisper_encode_internal(
+@@ -2409,6 +2409,15 @@ static bool whisper_encode_internal(
                     void * abort_callback_data) {
      const int64_t t_start_us = ggml_time_us();
  
 +    // it's asked before each operation whether to stop
 +    for (auto & backend : wstate.backends) {
-+        if (ggml_backend_is_cpu(backend)) {
-+            ggml_backend_cpu_set_abort_callback(backend, abort_callback, abort_callback_data);
++        ggml_backend_dev_t dev = ggml_backend_get_device(backend);
++        auto * set = !dev ? nullptr : (ggml_backend_set_abort_callback_t) ggml_backend_reg_get_proc_address(ggml_backend_dev_backend_reg(dev), "ggml_backend_set_abort_callback");
++        if (set) {
++            set(backend, abort_callback, abort_callback_data);
 +        }
 +    }
 +

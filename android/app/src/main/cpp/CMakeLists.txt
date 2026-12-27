@@ -1,10 +1,12 @@
 cmake_minimum_required(VERSION 3.22)
 project(hear CXX C)
 set(CMAKE_CXX_STANDARD 17)
-set(BUILD_SHARED_LIBS OFF)
+add_compile_options(-ffile-prefix-map=${CMAKE_BINARY_DIR}=. -ffile-prefix-map=${CMAKE_SOURCE_DIR}=.)  # it says where it was in its errors: not whose Mac it was on
+set(BUILD_SHARED_LIBS ON)
 set(GGML_NATIVE OFF)
 set(GGML_OPENMP OFF)
-set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16+i8mm")  # what the phone's processor has
+set(GGML_BACKEND_DL ON)
+set(GGML_CPU_ALL_VARIANTS ON)  # what it calculates with is built for each kind of processor: hear.cpp loads the one the phone's is
 set(WHISPER_BUILD_TESTS OFF)
 set(WHISPER_BUILD_EXAMPLES OFF)
 set(WHISPER_BUILD_SERVER OFF)

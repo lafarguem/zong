@@ -1,4 +1,4 @@
-# packaging/release.sh, run on a Mac, tests Zong, builds the app and puts it in a draft release, then pushes the vX.Y.Z tag. This runs
+# packaging/release.sh, run on a Mac, tests Zong, builds the apps and puts them in a draft release, then pushes the vX.Y.Z tag. This runs
 # the other checks (checks.yml), then publishes that release, and Formula/zong.rb to lafarguem/homebrew-tap. It takes no Mac of
 # GitHub's: there's seldom one free. `gh workflow run release.yml` only checks; with `-f tag=vX.Y.Z`, it publishes that one.
 name: release
@@ -34,17 +34,19 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
-      - name: Check the tag matches pyproject.toml, and the app is there
+      - name: Check the tag matches pyproject.toml, and the apps are there
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
           if [ "v$version" != "$TAG" ]; then
             echo "::error::Tag $TAG doesn't match version $version in pyproject.toml"
             exit 1
           fi
-          if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "Zong_${version}_aarch64.dmg"; then
-            echo "::error::$TAG has no release with the app: packaging/release.sh makes it"
-            exit 1
-          fi
+          for file in "Zong_${version}_aarch64.dmg" "Zong_${version}.apk"; do
+            if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "$file"; then
+              echo "::error::$TAG has no release with $file: packaging/release.sh makes it"
+              exit 1
+            fi
+          done
 
       - name: Publish the GitHub release
         run: gh release edit "$TAG" --draft=false --latest

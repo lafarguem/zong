@@ -4,6 +4,12 @@ Record your covers from the terminal, singing along to a guitar, a piano or any 
 instrument. Zong works out which song you played, files each take as
 `<Song>/<date>_<time>.mp3` and rates it, so you can hear and see how every song evolves.
 
+| For | Get | Needs |
+|---|---|---|
+| **Mac** | The `.dmg` of the [latest release](https://github.com/lafarguem/zong/releases/latest) | Apple Silicon, macOS 14 or newer |
+| **Android** | The `.apk` of the [latest release](https://github.com/lafarguem/zong/releases/latest) | Android 15 or newer, 64-bit ARM |
+| **The terminal** | `brew install lafarguem/tap/zong` | Apple Silicon |
+
 ```
 $ zong rec
 ● REC 03:12  ██████████████░░░░░░░░░░░░░░░░  press any key to stop
@@ -40,7 +46,7 @@ lines, then the Genius id of the song they found, to ask whether it's a cover. I
 original, to get its lyrics, when Genius hasn't recognized a take of it. The only other times Zong
 goes online are when you ask it to find a song's original on YouTube
 (see [Rating against the original melody](#rating-against-the-original-melody)), or to get a tab from Songsterr.
-The desktop app also asks GitHub whether there's a newer version when it opens, and keeps the yt-dlp it installs up to
+The desktop app also asks GitHub whether there's a newer version when it opens, as the Android app does once a day, and keeps the yt-dlp it installs up to
 date from PyPI.
 
 ## The desktop app
@@ -76,6 +82,15 @@ drag Zong into Applications.
   (see [Recording from your phone](#recording-from-your-phone)). It's then up whenever the app is open.
 - **It opens with a zong.** A click skips it, and Settings turns the sound off.
 - **When a newer version is out,** it says so, and opens the page to download it from.
+
+## The Android app
+
+It records, sorts and rates takes on the phone itself, and has your library, singing along and the tuner. Paired with the Mac, by the QR code in its
+Phone tab, both have the same songs and takes. It needs Android 15.
+
+- **To install it,** open the `.apk` of the [latest release](https://github.com/lafarguem/zong/releases/latest) on the phone, and allow your browser to
+  install apps when it asks. In some countries, Android also has you wait a day before the first app that isn't from a store.
+- **When a newer version is out,** its Settings say so. Installed the same way, it keeps what's in the one you have.
 
 ## Setup
 
@@ -644,12 +659,18 @@ pushed to main and on pull requests. The Python tests need a Mac, and GitHub sel
 
 ## Releasing
 
-From main, on an Apple Silicon Mac, with everything committed: `sh packaging/release.sh 0.25.0`. It sets the version, builds the
-Mac app, and runs the Python tests, the linters and the type checks. If they pass, it pushes the version's commit and its
-tag, with the app in a draft release. `.github/workflows/release.yml` then runs the other checks, and if they pass,
+First, say what's new in the version in [CHANGELOG.md](CHANGELOG.md), to those who use it: it goes on the release's page, with what to download
+(`packaging/notes.py` writes it, and `python3 packaging/notes.py 0.31.0` shows it). A version that has nothing there isn't released.
+
+Then, from main, on an Apple Silicon Mac, with everything committed: `sh packaging/release.sh 0.31.0`. It sets the version, builds the
+Mac and Android apps, and runs the Python tests, the linters and the type checks. If they pass, it pushes the version's commit and its
+tag, with the apps in a draft release. `.github/workflows/release.yml` then runs the other checks, and if they pass,
 publishes that release and an updated formula (rendered from `packaging/zong.rb.in`) to
 [`lafarguem/homebrew-tap`](https://github.com/lafarguem/homebrew-tap). `gh run watch` follows it, and
-`gh workflow run release.yml -f tag=v0.25.0` does it again.
+`gh workflow run release.yml -f tag=v0.31.0` does it again.
+
+The Android app is signed with a key of its own, in `~/.android/zong.keystore`, with its password in `~/.android/zong.properties`. **Keep a copy of both
+somewhere safe:** phones refuse an update signed with another, and it can't be made again. Without it, the app is built with the debug key.
 
 Users then get it with `brew upgrade zong`.
 

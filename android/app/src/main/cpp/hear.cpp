@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <dlfcn.h>
+#include "ggml-backend.h"
 #include "whisper.h"
 
 // Shared with who asked: `stop` isn't 0 once it's to stop, and `done` is how much is, from 0 to 1.
@@ -44,7 +46,20 @@ static std::string hear(whisper_context *whisper, const float *samples, int coun
     return said;
 }
 
+// What it calculates with, for this processor: the best of those that are beside this library.
+static void calculate() {
+    static const bool ready = [] {
+        Dl_info here;
+        if (!dladdr(reinterpret_cast<void *>(calculate), &here) || !here.dli_fname) return false;
+        std::string path = here.dli_fname;
+        ggml_backend_load_all_from_path(path.substr(0, path.rfind('/')).c_str());
+        return true;
+    }();
+    (void) ready;
+}
+
 static whisper_context *load(const char *model) {
+    calculate();
     whisper_context_params how = whisper_context_default_params();
     how.use_gpu = false;
     how.flash_attn = false;  // or it doesn't tell when words are sung

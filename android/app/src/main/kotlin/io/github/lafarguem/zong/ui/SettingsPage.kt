@@ -37,6 +37,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lafarguem.zong.Zong
+import androidx.compose.ui.platform.LocalUriHandler
+import io.github.lafarguem.zong.library.News
 import io.github.lafarguem.zong.library.Sync
 import io.github.lafarguem.zong.library.works
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +90,10 @@ enum class Adjusting(val title: String) { Ratings("Ratings"), Token("Genius toke
     }
     val bytes by produceState(0L, app.songs.all, app.models.got) { value = withContext(Dispatchers.IO) { app.songs.bytes + app.models.bytes } }
     Setting("Storage", if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${bytes / 1_000_000} MB")
+    val out = app.news.out
+    val links = LocalUriHandler.current
+    LaunchedEffect(out) { app.news.see() }
+    Setting("Version", if (out == null) app.news.version else "${app.news.version}, and $out is out") { if (out != null) Link("Download") { links.openUri(News.PAGE) } }
     Setting("Licenses", "Zong and what it's made with") { Link("Read") { places.within = Within.Licenses } }
 }
 
