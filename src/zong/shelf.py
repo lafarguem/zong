@@ -113,6 +113,8 @@ def _original(library: Library, title: str) -> dict | None:
             "again": _again(original.file), "tab": original.tab and original.tab.get("track"),
             "tab_name": original.tab and originals.tab_name(title, original.tab),
             "tracks": (original.tab or {}).get("tracks") or [],
+            "lyrics": originals.lyrics_name(original.lyrics), "lyrics_sung": bool((original.lyrics or {}).get("lines")),
+            "lyrics_text": originals.lyrics_text(original) if original.melody else "",
             "contour": bool(original.contour)}
 
 

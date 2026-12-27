@@ -102,11 +102,11 @@ def extract(stems, lines, track) -> Melody:
                   np.frombuffer(heard.chords, "<f4").astype(float).round(3).reshape(-1, 12).tolist())
 
 
-def as_written(text: list[str], original: Melody) -> Melody:
+def as_written(text: list[str], original: Melody, since: list[float | None] | None = None) -> Melody:
     """An original under its lyrics as written (`text`, line by line) rather than the lines heard in it, for those to be the
-    ones shown: the words heard stay, each in the line it's written in (core/src/lines.rs), so takes rate the same. As it
-    was, if they aren't this recording's lyrics."""
-    written = zong_core.as_written(text, original.heard())
+    ones shown: the words heard stay, each in the line it's written in (core/src/lines.rs), so takes rate the same. `since`:
+    as in along.written(). As it was, if they aren't this recording's lyrics."""
+    written = zong_core.as_written(text, since or [], original.heard())
     return replace(original, lines=written.lines, words=[(w.text, w.start, w.end, w.line) for w in written.words])
 
 

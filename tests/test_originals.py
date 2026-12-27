@@ -7,7 +7,7 @@ import shutil
 from datetime import datetime
 
 import pytest
-from conftest import SONGS, add_take, mishear, recording
+from conftest import SONGS, add_take, mishear, recording, sheet
 from test_melody import LINES, lines_off, sing
 
 from zong import cli, config, feedback, genius, melody, originals, player, widgets, youtube
@@ -462,45 +462,72 @@ def test_an_original_set_before_recordings_were_kept_cant_be_sung_along_to(harbo
     assert not harbor.library.original("Harbor Lights").sung_along
 
 
-def test_singing_along_shows_the_lyrics_genius_has_of_a_recognized_song(harbor, tone):
+def shouted(lines):
+    return [line.upper() + "!" for line in lines]
+
+
+def test_singing_along_shows_the_lyrics_lrclib_has_of_the_song(harbor):
     from zong import along
 
     misheard = sing(hear=lambda w: {"harbor": "arbor"}.get(w, w))
-    result = set_original(harbor, misheard)  # Genius never recognized a take of it: the words heard
-    assert "Genius" not in text(result) and harbor.library.original("Harbor Lights").lyrics is None
+    result = set_original(harbor, misheard)  # it can't be reached: the words heard, and asked again later
+    assert "Couldn't reach LRCLIB" in text(result) and harbor.library.original("Harbor Lights").lyrics is None
     assert originals.to_sing_along(harbor.library, "Harbor Lights").lines == along.lines(misheard)
 
-    add_take(harbor.library, tone, "Harbor Lights", 8, 13, datetime(2026, 6, 2, 20, 0), LINES, genius_id=7)
-    result = set_original(harbor, misheard)  # Genius can't be reached: still the words heard, and asked again later
-    assert "Couldn't reach Genius" in text(result) and harbor.library.original("Harbor Lights").lyrics is None
-
-    harbor.lyrics[7] = ("https://genius.com/harbor-lights-lyrics", [line.upper() + "!" for line in LINES])
+    harbor.lyrics = [sheet(["Down the winter town we go"] * 8, id=6), sheet(shouted(LINES), id=7), sheet(shouted(LINES), id=8, title="Winter Town")]
     result = set_original(harbor, misheard)
-    assert f"shows its lyrics from Genius ({len(LINES)} lines)" in text(result)
+    assert f"shows its lyrics from LRCLIB ({len(LINES)} lines)" in text(result)
     shown = originals.to_sing_along(harbor.library, "Harbor Lights").lines
-    assert [line["text"] for line in shown] == [line.upper() + "!" for line in LINES]
+    assert [line["text"] for line in shown] == shouted(LINES)
     assert [line["start"] for line in shown] == [line["start"] for line in along.lines(sing())]
-    assert "its lyrics from https://genius.com/harbor-lights-lyrics" in text(harbor("original", "harbor"))
+    assert "its lyrics from Harbor Lights by The Originals, on LRCLIB" in text(harbor("original", "harbor"))
+    assert harbor.library.original("Harbor Lights").lyrics["from"] == "https://lrclib.net/api/get/7"
 
-    harbor.lyrics[7] = ("https://genius.com/winter-town-lyrics", ["Down the winter town we go"] * 8)
-    result = set_original(harbor, misheard)  # another song's: the words heard, and not asked for again
-    assert "aren’t what's sung in the recording" in text(result)
-    assert harbor.library.original("Harbor Lights").lyrics == {
-        "from": "https://genius.com/winter-town-lyrics", "text": ["Down the winter town we go"] * 8, "lines": []}
+    del harbor.lyrics[1:]
+    result = set_original(harbor, misheard)  # only another song's of that name: the words heard, and not asked for again
+    assert "LRCLIB has no lyrics for “Harbor Lights”" in text(result)
+    assert harbor.library.original("Harbor Lights").lyrics == {"from": "https://lrclib.net", "text": [], "lines": []}
     assert originals.to_sing_along(harbor.library, "Harbor Lights").lines == along.lines(misheard)
 
 
-def test_with_no_take_of_a_song_its_original_tells_genius_which_it_is(harbor, monkeypatch):
-    harbor.lyrics[7] = ("https://genius.com/harbor-lights-lyrics", [line.upper() + "!" for line in LINES])
+def test_lyrics_are_asked_for_by_the_artist_genius_knows_when_nobody_said(harbor, monkeypatch):
+    harbor.lyrics = [sheet(LINES)]
+    set_original(harbor, sing())
+    assert harbor.asked.pop() == {"track_name": "Harbor Lights"}
+
     config.save(config.Config(library=str(harbor.library.root), genius_token="token"))
     found = [genius.Candidate("Winter Town", "Someone", 7, True)]
     monkeypatch.setattr(genius, "identify", lambda lines, token: found)
-    set_original(harbor, sing())  # it sounds like another song: that one's lyrics aren't shown
-    assert harbor.library.original("Harbor Lights").lyrics is None
-
+    set_original(harbor, sing())  # it sounds like another song: its artist says nothing
+    assert harbor.asked.pop() == {"track_name": "Harbor Lights"}
     found[0] = genius.Candidate("Harbor lights", "The Originals", 7, True)
-    result = set_original(harbor, sing())
-    assert f"shows its lyrics from Genius ({len(LINES)} lines)" in text(result)
+    set_original(harbor, sing())
+    assert harbor.asked.pop() == {"track_name": "Harbor Lights", "artist_name": "The Originals"}
+
+
+def test_corrected_lyrics_are_timed_again_and_kept_with_another_recording(harbor):
+    harbor.lyrics = [sheet(LINES)]
+    set_original(harbor, sing())
+    songs, song = harbor.library, "Harbor Lights"
+    assert originals.lyrics_text(songs.original(song)) == "\n".join(LINES)
+    now = [LINES[0], "Nobody ever sang this, not once, here", *LINES[2:]]
+    assert originals.edit_lyrics(songs, song, "\n\n".join(now)) >= len(LINES) - 1
+    kept = songs.original(song)
+    assert kept.lyrics["text"] == now and originals.lyrics_name(kept.lyrics) == "Harbor Lights by The Originals, on LRCLIB, corrected"
+    set_original(harbor, sing())
+    assert songs.original(song).lyrics["text"] == now
+    originals.edit_lyrics(songs, song, "")  # none: the words heard
+    assert originals.lyrics_name(songs.original(song).lyrics) is None and originals.lines_shown(songs.original(song))
+
+
+def test_the_words_heard_can_be_corrected_when_there_are_no_lyrics(harbor):
+    set_original(harbor, sing())
+    songs, song = harbor.library, "Harbor Lights"
+    now = originals.lyrics_text(songs.original(song)).replace(LINES[1], f"{LINES[1]}, yeah")
+    assert originals.edit_lyrics(songs, song, now) == len(LINES)
+    kept = songs.original(song).lyrics
+    assert originals.lyrics_name(kept) == "Yours" and kept["text"][1] == f"{LINES[1]}, yeah"
+    assert len(kept["since"]) == len(LINES) and None not in kept["since"]
 
 
 def test_a_line_misheard_before_any_other_is_shown_when_it_was_sung():

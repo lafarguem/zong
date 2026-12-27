@@ -1,4 +1,5 @@
 import contextlib
+import json
 import random
 import subprocess
 from types import SimpleNamespace
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-from zong import cli, config, genius, isolate, library, melody, rating, songsterr, transcribe, widgets, youtube
+from zong import cli, config, genius, isolate, library, lrclib, melody, rating, songsterr, transcribe, widgets, youtube
 from zong.library import Library
 from zong.lyrics import words
 from zong.rating import Metrics
@@ -202,14 +203,16 @@ def zong(tmp_path, monkeypatch):
     monkeypatch.setattr(rating, "analyze", lambda stems, track=None: zong.metrics)
     monkeypatch.setattr(melody, "extract", lambda stems, lines, track: zong.melody)
     monkeypatch.setattr(youtube, "available", lambda: False)  # whether or not yt-dlp is installed here
-    zong.lyrics = {}  # what Genius has written of each song, by its id there: {id: (its page, the lines)}
+    zong.lyrics = None  # what LRCLIB answers, whatever is asked: sheet()s. None: it can't be reached
+    zong.asked = []  # what it was
 
-    def lyrics(genius_id):
-        if genius_id not in zong.lyrics:
-            raise genius.GeniusError("Couldn't reach Genius (offline)")
-        return zong.lyrics[genius_id]
+    def answers(**asked):
+        zong.asked.append(asked)
+        if zong.lyrics is None:
+            raise lrclib.LrclibError("Couldn't reach LRCLIB (offline)")
+        return json.dumps(zong.lyrics)
 
-    monkeypatch.setattr(genius, "lyrics", lyrics)
+    monkeypatch.setattr(lrclib, "_ask", answers)
 
     def unreachable(*asked, **how):
         raise songsterr.TabError("Songsterr couldn't be reached (offline)")
@@ -222,6 +225,13 @@ def zong(tmp_path, monkeypatch):
 
     monkeypatch.setattr(rating, "sings", sings)
     return zong
+
+
+def sheet(lines, id=1, title="Harbor Lights", artist="The Originals", since=None):
+    """Lyrics as LRCLIB gives them: `since` is when each line starts, if it's to say."""
+    synced = since and "\n".join(f"[{int(at // 60):02}:{at % 60:05.2f}] {line}" for at, line in zip(since, lines, strict=True))
+    return {"id": id, "trackName": title, "artistName": artist, "albumName": "Out", "duration": 60.0, "instrumental": False,
+            "plainLyrics": "\n".join(lines), "syncedLyrics": synced or None}
 
 
 def recording(folder, name, seconds=25, hz=196, when=None):

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from zong import audio, feedback, genius, library as lib, melody, models, rating, zong_core
+from zong import audio, feedback, genius, library as lib, lrclib, melody, models, rating, zong_core
 from zong.library import Library, Take
 from zong.listener import Listener
 
@@ -56,52 +56,112 @@ def follow(recording: Path, language: str | None, listener: Listener) -> tuple[m
 
 def keep(songs: Library, song: str, sung, contour, stems, source: str, shown: str, title: str | None,
          genius_token: str | None, listener: Listener) -> None:
-    """Keeps a recording followed (follow()) as the song's original, and gets its lyrics from Genius."""
+    """Keeps a recording followed (follow()) as the song's original, and gets its lyrics from LRCLIB, unless you corrected them."""
+    before = songs.original(song)
     with listener.step("Saving the recording to sing along to…"):
         songs.set_original(song, sung, source, title, contour, stems)
     listener.original_kept(song, shown, len(sung.lines),
                            sum(t.melody is None for t in songs.takes_of(song, melody=True)))
-    write_lyrics(songs, song, genius_token, listener)
+    corrected = before.lyrics if before and before.lyrics and before.lyrics.get("edited") else None
+    if not (corrected and time_lyrics(songs, song, corrected)):
+        write_lyrics(songs, song, genius_token, listener)
 
 
 # Its lyrics
 
-def write_lyrics(songs: Library, song: str, token: str | None, listener: Listener) -> None:
-    """Gets the song's lyrics from Genius, to show while singing along instead of the words heard in its
-    original, and times them in it (along.written()). It's the song Genius recognized a take of, or else the one of
-    that title it recognizes the original as."""
-    original, genius_id = songs.original(song), songs.genius_id(song)
+def find_lyrics(songs: Library, song: str, token: str | None) -> zong_core.Sheet | None:
+    """The lyrics LRCLIB has that are likeliest to be those of the song's original, of those called that. If its artist isn't
+    known, Genius may tell it by the words heard. Raises lrclib.LrclibError, or ValueError if there's no original."""
+    original, artist = songs.original(song), songs.artist(song)
     if original is None or original.melody is None:
-        return
+        raise ValueError("Set the original first, then its lyrics.")
+    if artist is None and token:
+        try:
+            found = genius.identify(original.melody.lines, token)
+            artist = found[0].artist if found and zong_core.same_title(found[0].title, song) else None
+        except genius.GeniusError:
+            pass  # it's looked for by its title alone
+    sheet = _likeliest(original, song, lrclib.of(song, artist))
+    if sheet is None and artist:  # maybe written another way there
+        sheet = _likeliest(original, song, lrclib.of(song, None))
+    return sheet
+
+
+def write_lyrics(songs: Library, song: str, token: str | None, listener: Listener) -> None:
+    """Gets the song's lyrics (find_lyrics()), to show while singing along instead of the words heard in its original."""
     try:
-        if genius_id is None:
-            found = genius.identify(original.melody.lines, token) if token else []
-            if not found or not zong_core.same_title(found[0].title, song):
-                return
-            genius_id = found[0].genius_id
-        elif token:  # a take may have been recognized as someone's cover of it, written their way
-            genius_id = genius.original(genius.Candidate(song, "", genius_id), token).genius_id
-        with listener.step(f"Getting the lyrics of “{song}” from Genius…"):
-            url, text = genius.lyrics(genius_id)
-    except genius.GeniusError as e:
+        with listener.step(f"Getting the lyrics of “{song}”…"):
+            sheet = find_lyrics(songs, song, token)
+    except lrclib.LrclibError as e:
         listener.lyrics_failed(song, str(e))
         return
-    lines = time_lyrics(songs, song, {"from": url, "text": text})
-    listener.lyrics_timed(song, len(lines), bool(text))
+    except ValueError:
+        return
+    keep_lyrics(songs, song, sheet, listener)
+
+
+def _likeliest(original: lib.Original, song: str, sheets: list[zong_core.Sheet]) -> zong_core.Sheet | None:
+    from zong import along
+
+    seconds = len(original.contour or []) * along.CONTOUR_HOP
+    best = zong_core.best_sheet(sheets, song, original.melody.heard(), seconds)
+    return None if best is None else sheets[best]
+
+
+def keep_lyrics(songs: Library, song: str, sheet: zong_core.Sheet | None, listener: Listener) -> int:
+    """Has the song's lyrics be those; None: LRCLIB has none. How many of its lines are sung in its original."""
+    lyrics = ({"from": "https://lrclib.net", "text": []} if sheet is None else
+              {"from": lrclib.link(sheet), "title": sheet.title, "artist": sheet.artist, "text": sheet.text, "since": sheet.since})
+    lines = time_lyrics(songs, song, lyrics)
+    listener.lyrics_timed(song, len(lines), sheet is not None)
+    return len(lines)
+
+
+def lyrics_text(original: lib.Original) -> str:
+    """Its lyrics, to be corrected: as written, or else the lines shown."""
+    text = (original.lyrics or {}).get("text") or [line["text"] for line in lines_shown(original)]
+    return "\n".join(text)
+
+
+def edit_lyrics(songs: Library, song: str, now: str) -> int:
+    """Has the song's lyrics be what lyrics_text() was corrected to. How many of its lines are sung in its original. ValueError if it has none."""
+    original = songs.original(song)
+    if original is None or original.melody is None:
+        raise ValueError("Set the original first, then its lyrics.")
+    lyrics = original.lyrics or {}
+    if text := lyrics.get("text"):
+        since = lyrics.get("since") or []
+    else:  # those heard, with when they were
+        shown = lines_shown(original)
+        text, since, lyrics = [line["text"] for line in shown], [line["start"] for line in shown], {"from": "you"}
+    edited = zong_core.edited(text, since, now)
+    if edited.text == text:
+        return len(lines_shown(original))
+    return len(time_lyrics(songs, song, {**lyrics, "text": edited.text, "since": edited.since, "edited": True}))
+
+
+def lyrics_name(lyrics: dict | None) -> str | None:
+    """Whose a song's lyrics are, in a few words. None if it has none."""
+    if not lyrics or not lyrics.get("text"):
+        return None
+    if lyrics["from"] == "you":
+        return "Yours"
+    name = f"{lyrics['title']} by {lyrics['artist']}, on LRCLIB" if "title" in lyrics else "Genius" if "genius.com" in lyrics["from"] else lyrics["from"]
+    return f"{name}, corrected" if lyrics.get("edited") else name
 
 
 def time_lyrics(songs: Library, song: str, lyrics: dict | None = None) -> list[dict]:
-    """Times the song's written lyrics (`lyrics`, just fetched, or else those kept) in its original, by
-    the words heard in it and those its tab writes under its notes, and keeps them. To do again when its tab
-    changes. The lines timed: none if there are no lyrics, or they aren't what's sung."""
+    """Times the song's written lyrics (`lyrics`, new ones, or else those kept) in its original, by the words heard in it and
+    those its tab writes under its notes, and keeps them. To do again when its tab changes. The lines timed: none if there are
+    no lyrics, or they aren't what's sung."""
     from zong import along
 
     original = songs.original(song)
     lyrics = lyrics or original.lyrics
     if not lyrics or "text" not in lyrics:
         return []
-    lines = along.written(lyrics["text"], original.melody, (original.tab or {}).get("words")) or []
-    songs.set_lyrics(song, {"from": lyrics["from"], "text": lyrics["text"], "lines": lines})
+    lines = along.written(lyrics["text"], original.melody, (original.tab or {}).get("words"), lyrics.get("since")) or []
+    songs.set_lyrics(song, {**lyrics, "lines": lines})
     return lines
 
 

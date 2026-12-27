@@ -171,6 +171,39 @@ def test_a_written_line_misheard_all_through_is_shown_when_the_words_heard_in_it
     assert [line["text"] for line in along.written(wordy, misheard)] == wordy[:2] + wordy[3:]
 
 
+def starts(lines, later=0.0):
+    return [line["start"] + later for line in lines]
+
+
+def test_a_line_nobody_heard_is_shown_when_the_lyrics_say_its_sung():
+    line_of = [n for n, line in enumerate(LINES) for _ in along.lines(sing())[n]["words"]]
+    since = starts(along.lines(sing()), -7.0)  # their recording starts 7 s later than this one
+    at = iter(line_of)
+    unheard = sing(hear=lambda w: None if next(at) == 0 else w)  # the first: only the lyrics say when it starts
+    lines = along.written(LINES, unheard, since=since)
+    assert [line["text"] for line in lines] == LINES and abs(lines[0]["start"] - since[0] - 7.0) <= 0.3
+    assert lines[0]["end"] <= lines[1]["start"]
+
+
+def test_a_line_sung_over_and_over_isnt_taken_for_another_of_them():
+    from dataclasses import replace
+
+    chorus = [LINES[0]] * len(LINES)
+    whole = along.lines(sing())
+    words = whole[0]["words"]
+    said = [(w, line["start"] + start - words[0][1], line["start"] + end - words[0][1], n) for n, line in enumerate(whole) if n != 2 for w, start, end in words]
+    heard = replace(sing(), lines=chorus, words=said)  # all but the third time
+    lines = along.written(chorus, heard, since=starts(whole))
+    assert len(lines) == len(chorus)
+    assert all(abs(line["start"] - other["start"]) < 0.5 for line, other in zip(lines, whole))
+
+
+def test_times_of_another_recording_are_passed_over():
+    heard = sing()
+    wrong = [1.0 + 0.5 * n for n in range(len(LINES))]  # no line can be sung that fast
+    assert starts(along.written(LINES, heard, since=wrong)) == starts(along.written(LINES, heard))
+
+
 def test_a_tabs_words_make_lines_lit_syllable_by_syllable():
     sung = [["Eyes", 1.0, 1.5, []], ["bo-", 1.5, 2.0, [["bo", 1.5], ["ring", 1.8]]],
             ["Now", 2.0, 2.5, []], ["there", 2.5, 3.0, []], ["is", 3.0, 3.2, []], ["a", 3.2, 3.4, []],

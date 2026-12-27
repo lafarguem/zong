@@ -113,11 +113,11 @@ class Terminal(Listener):
 
     def lyrics_timed(self, song: str, lines: int, written: bool) -> None:
         if lines:
-            console.print(f"[green]✓[/green] Singing along to “{escape(song)}” shows its lyrics from Genius "
+            console.print(f"[green]✓[/green] Singing along to “{escape(song)}” shows its lyrics from LRCLIB "
                           f"({lines} lines).")
         else:
-            console.print(f"[dim]The lyrics Genius has for “{escape(song)}” {'aren’t' if written else 'are none of'} "
-                          "what's sung in the recording: singing along shows the words heard in it.[/dim]")
+            console.print(f"[dim]{'The lyrics LRCLIB has for' if written else 'LRCLIB has no lyrics for'} “{escape(song)}”"
+                          f"{' aren’t what’s sung in the recording' if written else ''}: singing along shows the words heard in it.[/dim]")
 
     def tab_found(self, shown: str) -> None:
         console.print(f"Got {escape(shown)}.")
@@ -817,7 +817,7 @@ def original(
                           f"(set {current.added:%Y-%m-%d}).")
             feedback.original_of(songs, song, terminal)  # says so if it needs setting again
             if current.lyrics and current.lyrics.get("lines"):
-                console.print(f"[dim]Singing along shows its lyrics from {escape(current.lyrics['from'])}[/dim]",
+                console.print(f"[dim]Singing along shows its lyrics from {escape(originals.lyrics_name(current.lyrics) or '')}[/dim]",
                               soft_wrap=True)
             return
         console.print(f"“{escape(song)}” has no original, so it's rated against its scale.")

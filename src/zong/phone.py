@@ -140,7 +140,7 @@ class Session:
                 self.remove(take["id"])
 
     def ask(self, take: str, options: list[str]) -> dict | None:
-        """Which song the take is, as answered on the phone: {"option": index}, {"name": typed} or {"unsorted":
+        """Which song the take is, as answered on the phone: {"option": index}, {"name": typed, and "artist" if it was picked} or {"unsorted":
         True}, {"delete": True}, or for a take that's "optional" {"skip": True}. Waits for the answer; None if `zong serve` stops
         first. Raises Woken if wake() is called first: it stays asked, and asking again gives the answer that came meanwhile."""
         with self._changed:
@@ -212,7 +212,12 @@ def _shared(take: dict) -> dict:
 
 
 def _valid(answer, options: int) -> bool:
-    if not isinstance(answer, dict) or len(answer) != 1:
+    """With a "name", there may be the "artist" of that song."""
+    if not isinstance(answer, dict):
+        return False
+    answer = {**answer}
+    artist = answer.pop("artist", "") if "name" in answer else ""
+    if len(answer) != 1 or not isinstance(artist, str) or len(artist) > 200:
         return False
     (kind, value), = answer.items()
     return ((kind == "option" and isinstance(value, int) and not isinstance(value, bool) and 0 <= value < options)

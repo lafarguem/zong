@@ -132,7 +132,7 @@ function addSong() {
   title.autofocus = true;
   artist.placeholder = "Original artist (optional)";
   for (const input of [title, artist]) input.setAttribute("aria-label", input.placeholder);
-  form.append(title, artist, make("button", "Add", "main"));
+  form.append(suggesting(title, (picked) => { title.value = picked.title; artist.value = picked.artist; form.querySelector(".main").focus(); }), artist, make("button", "Add", "main"));
   const dialog = openDialog("Add a song", form);
   form.onsubmit = (event) => {
     event.preventDefault();
@@ -419,6 +419,7 @@ function linesShown(sung) {
 // A song's original: the recording it's rated against. Python says how setting it goes, for each song.
 const about = new Map();  // title -> what it last said
 const looked = new Map();  // title -> the videos found for it
+const sheets = new Map();  // title -> the lyrics found for it
 
 heard.original = (said) => { about.set(said.title, said); refer(said.title); };
 heard.following = ({ title, share }) => {
@@ -434,6 +435,7 @@ function progressing(title) {
   if (share != null) bar.value = share;
   return bar;
 }
+heard.sheets = (said) => { about.delete(said.title); sheets.set(said.title, said); refer(said.title); };
 heard.videos = (said) => { about.delete(said.title); looked.set(said.title, said); refer(said.title); };
 
 function refer(title) {
@@ -462,11 +464,12 @@ function option(name, value, ...actions) {
 }
 
 function referring(title, original) {
-  const box = make("div", undefined, "referring"), said = about.get(title), found = looked.get(title);
+  const box = make("div", undefined, "referring"), said = about.get(title), found = looked.get(title), lyrics = sheets.get(title);
   const ask = (what, more = {}) => {
     if (what === "original" && !original && opened && !opened.takes.length) more = { ...more, tab: true };  // a new song
     about.set(title, { doing: "Waiting…" });
     looked.delete(title);
+    sheets.delete(title);
     send(what, { title, ...more });
     refer(title);
   };
@@ -490,6 +493,7 @@ function referring(title, original) {
   }
   if (said?.why || said?.said) box.append(make("p", said.why || said.said, said.why ? "failed" : "dim"));
   if (found) { box.append(...videos(title, found, ask)); return box; }
+  if (lyrics) { box.append(...lyricsFound(title, lyrics, ask)); return box; }
 
   const file = async () => {
     const [picked] = await pick(`Choose a recording of “${title}”`, kinds);
@@ -518,32 +522,70 @@ function referring(title, original) {
       [name, () => ask("tab", { track: name }), name === original.tab]), { right: true })] : [];
     box.append(option("Melody track", original.tab, ...others));
   }
+  if (!original.outdated) {
+    box.append(option("Lyrics", original.lyrics ? `${original.lyrics}${original.lyrics_sung ? "" : " (not what's sung here)"}` : "As heard in the recording",
+      menu(original.lyrics ? "Replace" : "Add", () => [["Best match on LRCLIB", () => ask("best-lyrics")], ["Choose on LRCLIB…", () => ask("lyrics")]], { right: true }),
+      button("Edit…", () => editLyrics(title, original.lyrics_text, (text) => ask("edit-lyrics", { text })))));
+  }
   box.append(destroys("Remove original", () => send("remove-original", { title })));
   return box;
 }
 
-function videos(title, { artist, videos: found }, ask) {
+/** What was found, to pick one: [its name, what's said of it, what picking it does] each. */
+function foundOnes(all) {
   const list = make("div", undefined, "songs small");
-  for (const video of found) {
-    const row = button("", () => ask("original", { link: video.link, artist })), text = make("span");
-    text.append(make("strong", video.title), make("div", [video.channel, video.length, video.about].filter(Boolean).join(" · "),
-                                                  "dim about"));
+  for (const [name, more, pressed] of all) {
+    const row = button("", pressed), text = make("span");
+    text.append(make("strong", name), ...more.map((said) => make("div", said, "dim about")));
     row.append(text);
     list.append(row);
   }
-  const line = (label, name, act, text) => {
-    const form = make("form"), input = make("input");
-    input.placeholder = label;
-    input.setAttribute("aria-label", label);
-    form.append(input, make("button", name));
-    form.onsubmit = (event) => { event.preventDefault(); if (input.value.trim()) act(input.value.trim()); };
-    if (text) input.value = text;
-    return form;
-  };
-  return [make("p", found.length ? "Which one is the original?" : "Nothing found on YouTube.", "dim"), list,
-    line("Original artist", "Search again", (name) => ask("search", { artist: name }), artist),
-    line("Or paste a link", "Use link", (link) => ask("original", { link })),
+  return list;
+}
+
+/** A line to type in, and the button that does something with it. */
+function asking(label, name, act, text) {
+  const form = make("form"), input = make("input");
+  input.placeholder = label;
+  input.setAttribute("aria-label", label);
+  form.append(input, make("button", name));
+  form.onsubmit = (event) => { event.preventDefault(); if (input.value.trim()) act(input.value.trim()); };
+  if (text) input.value = text;
+  return form;
+}
+
+const joined = (...parts) => parts.filter(Boolean).join(" · ");
+
+function videos(title, { artist, videos: found }, ask) {
+  return [make("p", found.length ? "Which one is the original?" : "Nothing found on YouTube.", "dim"),
+    foundOnes(found.map((video) => [video.title, [joined(video.channel, video.length, video.about)], () => ask("original", { link: video.link, artist })])),
+    asking("Original artist", "Search again", (name) => ask("search", { artist: name }), artist),
+    asking("Or paste a link", "Use link", (link) => ask("original", { link })),
     button("Cancel", () => { looked.delete(title); refer(title); })];
+}
+
+function lyricsFound(title, { typed, sheets: found }, ask) {
+  return [make("p", found.length ? "Which lyrics are the original's?" : "Nothing found on LRCLIB.", "dim"),
+    foundOnes(found.map((sheet) => [sheet.title, [joined(sheet.artist, sheet.album, sheet.length, sheet.timed && "synced"), sheet.starts], () => ask("set-lyrics", { id: sheet.id })])),
+    asking("Song and artist", "Search again", (text) => ask("lyrics", { typed: text }), typed),
+    button("Cancel", () => { sheets.delete(title); refer(title); })];
+}
+
+/** Lyrics to correct, a line each. */
+function editLyrics(title, text, save) {
+  const form = make("form"), area = make("textarea");
+  Object.assign(area, { value: text, spellcheck: false, autofocus: true, rows: 16 });
+  area.setAttribute("aria-label", `Lyrics of ${title}`);
+  form.append(area, make("span", "A line each. They're timed again once saved.", "dim"), make("button", "Save", "main"));
+  const dialog = openDialog("Lyrics", form);
+  dialog.classList.add("wide");
+  area.setSelectionRange(0, 0);
+  area.scrollTop = 0;
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    dialog.close();
+    if (area.value !== text) save(area.value);
+  };
 }
 
 // The originals of several songs in one go: which songs, then the original of each, then they're all set in turn.

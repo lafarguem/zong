@@ -63,10 +63,10 @@ class Listener:
         its takes were filed without their melody: it's followed when they're next rated."""
 
     def lyrics_failed(self, song: str, why: str) -> None:
-        """Genius didn't give the song's lyrics."""
+        """LRCLIB couldn't be asked for the song's lyrics."""
 
     def lyrics_timed(self, song: str, lines: int, written: bool) -> None:
-        """The song's lyrics from Genius were laid over its original: `lines` of them. 0 when there are none
+        """The song's lyrics from LRCLIB were laid over its original: `lines` of them. 0 when there are none
         (`written` is False), or they aren't what's sung."""
 
     def tab_found(self, shown: str) -> None:

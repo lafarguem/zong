@@ -1,7 +1,6 @@
-"""Recognizing a song you haven't recorded before by searching Genius for its lyrics, and reading a song's lyrics
-as Genius writes them (lyrics()), to show while singing along (along.py).
+"""Recognizing a song you haven't recorded before by searching Genius for its lyrics, through its API.
 
-Genius's API finds songs but doesn't give their lyrics: those are read from the song's page on genius.com.
+That finds songs but doesn't give their lyrics, and Genius doesn't want them read from its pages: they're LRCLIB's (lrclib.py).
 """
 
 import http.client
@@ -15,7 +14,6 @@ from zong import zong_core
 
 API = "https://api.genius.com/search"
 SONGS = "https://api.genius.com/songs"
-PAGE = "https://genius.com/songs"  # /<id> leads to the song's page
 
 
 # What a network that comes and goes makes of an answer: none, half of it (http.client's), or a login page's (ValueError).
@@ -60,21 +58,6 @@ def _get(url: str, token: str) -> dict:
         raise GeniusError(f"Genius search failed (HTTP {e.code})") from None
     except _CUT_OFF as e:
         raise GeniusError(f"Couldn't reach Genius ({getattr(e, 'reason', e)})") from None
-
-
-def lyrics(genius_id: int) -> tuple[str, list[str]]:
-    """A song's page on genius.com and its lyrics, line by line, without the headings ("[Chorus]"). Raises
-    GeniusError if the page can't be got; the lines are empty if it has no lyrics (an instrumental, or a page
-    written another way)."""
-    request = urllib.request.Request(f"{PAGE}/{int(genius_id)}", headers={"User-Agent": "zong"})
-    try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            url, html = response.url, response.read(8 << 20).decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        raise GeniusError(f"Genius didn't give the lyrics (HTTP {e.code})") from None
-    except _CUT_OFF as e:
-        raise GeniusError(f"Couldn't reach Genius ({getattr(e, 'reason', e)})") from None
-    return url, zong_core.lyrics_in(html)
 
 
 def snippets(lines: list[str]) -> list[str]:

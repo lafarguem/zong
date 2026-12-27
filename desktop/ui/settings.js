@@ -83,10 +83,12 @@ function adjustRatings(settings, defaults) {
 }
 
 function askToken() {
-  const form = make("form"), input = make("input");
+  const form = make("form"), input = make("input"), steps = make("ol", undefined, "steps"), opens = make("li");
   Object.assign(input, { type: "password", autocomplete: "off", autofocus: true, placeholder: "Paste your token" });
   input.setAttribute("aria-label", "Genius access token");
-  form.append(input, make("span", "Recognizes songs you haven't recorded yet. Get a free token at genius.com/api-clients.", "dim"), make("button", "Save", "main"));
+  opens.append(button("Open Genius", () => invoke("open_genius").catch((why) => refuse(String(why)))), " and sign in. It's free.");
+  steps.append(opens, make("li", "Create an API client. Any name and website will do."), make("li", "Click “Generate Access Token”, then paste it here."));
+  form.append(make("span", "With a token, Zong recognizes songs you haven't recorded yet.", "dim"), steps, input, make("button", "Save", "main"));
   form.onsubmit = (event) => { event.preventDefault(); if (input.value.trim()) saveSettings({ genius_token: input.value.trim() }, tokenDialog); };
   tokenDialog = openDialog("Genius token", form);
 }

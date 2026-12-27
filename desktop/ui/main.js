@@ -106,6 +106,71 @@ function finder(typed, found) {
   return find;
 }
 
+let suggest = null;  // what's told of the songs found, for the field typed in last
+const PAUSE = 250;  // how long after the last letter they're looked for, in ms
+
+/** A field for a song's name, with the songs it may be under it as it's typed: those there are of that name, by LRCLIB. With `yours`, your own
+ * come first. `pick` is given the one picked, {title, artist}. */
+function suggesting(input, pick, yours = false) {
+  const box = make("div", undefined, "suggesting"), list = make("div", undefined, "list");
+  let at = -1, waiting = 0, found = [];
+  const id = `names-${Math.random().toString(36).slice(2)}`;
+  Object.assign(list, { id, hidden: true });
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", "Songs");
+  Object.assign(input, { autocomplete: "off", spellcheck: false });
+  for (const [name, value] of Object.entries({ role: "combobox", "aria-autocomplete": "list", "aria-controls": id, "aria-expanded": false })) input.setAttribute(name, value);
+  const close = () => { clearTimeout(waiting); found = []; show(); };
+  const choose = (song) => { close(); pick(song); };
+  const mark = (to) => {
+    at = to;
+    [...list.children].forEach((one, i) => one.setAttribute("aria-selected", i === at));
+    if (at < 0) input.removeAttribute("aria-activedescendant"); else input.setAttribute("aria-activedescendant", list.children[at].id);
+  };
+  const show = () => {
+    list.replaceChildren(...found.map((song, i) => {
+      const one = make("div", song.title);
+      one.id = `${id}-${i}`;
+      one.setAttribute("role", "option");
+      one.append(" ", make("span", song.artist || "yours", "dim"));
+      one.onpointerdown = (event) => { event.preventDefault(); choose(song); };  // before the field is left
+      return one;
+    }));
+    list.hidden = !found.length;
+    input.setAttribute("aria-expanded", !list.hidden);
+    mark(-1);
+  };
+  const mine = (typed) => (yours ? (songs || []).filter((song) => named(song.title, typed)).slice(0, 3).map(({ title }) => ({ title })) : []);
+  input.addEventListener("input", () => {
+    clearTimeout(waiting);
+    const typed = input.value.trim();
+    if (typed.length < 2) return close();
+    const kept = found.filter((song) => song.artist && named(`${song.title} ${song.artist}`, typed));  // until there's better
+    found = [...mine(typed), ...kept];
+    show();
+    waiting = setTimeout(() => {
+      suggest = (told) => {
+        if (told.typed !== input.value.trim() || document.activeElement !== input) return;
+        found = [...mine(typed), ...told.songs];
+        show();
+      };
+      send("names", { typed });
+    }, PAUSE);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (list.hidden) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) mark((at + 1 + step + found.length + 1) % (found.length + 1) - 1);  // past the last, back to what's typed
+    else if (event.key === "Enter" && at >= 0) choose(found[at]);
+    else if (event.key === "Escape") close();
+    else return;
+    event.preventDefault();
+  });
+  input.addEventListener("blur", close);
+  box.append(input, list);
+  return box;
+}
+
 function button(text, pressed) {
   const made = make("button", text);
   made.type = "button";
@@ -315,7 +380,8 @@ function question(take) {
   name.placeholder = take.options.length ? "Another song" : "Song name";
   name.setAttribute("aria-label", name.placeholder);
   name.maxLength = 200;
-  form.append(name, make("button", "Save", "main"));
+  const typed = suggesting(name, (song) => answer(song.artist ? { name: song.title, artist: song.artist } : { name: song.title }), true);
+  form.append(typed, make("button", "Save", "main"));
   form.onsubmit = (e) => { e.preventDefault(); if (name.value.trim()) answer({ name: name.value.trim() }); };
   row.append(button("Leave unsorted", () => answer({ unsorted: true })));
   if (take.optional) row.append(button("Skip and don't ask again", () => answer({ skip: true })));
@@ -649,6 +715,7 @@ const heard = {
     offer("Restart", start);
   },
 };
+heard.names = (found) => suggest?.(found);  // to the field that asked (suggesting())
 
 /** Nothing comes of the take just recorded. */
 function unkept() {

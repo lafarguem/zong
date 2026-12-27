@@ -19,6 +19,11 @@ It's told {"do": …}:
   settle                           …or be done with it at once, instead of in a while
   tab  (title, file, track)   sing along to that tab, or to another track of the one it has, or without either, to
                            the one Songsterr has
+  names  (typed)           the songs that may be the start of the name of
+  lyrics  (title, typed)   look for a song's lyrics on LRCLIB, by its title and artist or by what's typed
+  best-lyrics  (title)     have the likeliest of them be its lyrics
+  set-lyrics  (title, id)  …or that one of those found
+  edit-lyrics  (title, text)   …or those it has, corrected
   wait-tab / stop-waiting  (title)   for the tab the To Zong bookmark sends from songsterr.com (songsterr.py)
   remove-tab  (title)
   phone  (on)              put up the page to record from your phone, or not any more; without `on`, as it was left
@@ -42,6 +47,8 @@ It says {"event": …}:
   songs  (songs) / song  (title, takes, lines, original, unrated): see shelf.py; again as takes get rated
   server  (url, key)               where Sing, Replay and Tune ask for what they show, and play and send (phone.py)
   videos  (title, artist, videos)  what YouTube has for it
+  names  (typed, songs)            for a song's name being typed: titles and artists
+  sheets  (title, typed, sheets)   the lyrics LRCLIB has for it
   original  (title, and one of…)  doing: what's going on (share: how much is done, if that's known); said: it's done; why: it failed; unlike: its words aren't
                                    those of your takes, but maybe those of the song `unlike` names (or ""): use it?
                                    waiting: for the bookmark ("", or why the last tab it sent won't do)
@@ -88,6 +95,7 @@ from zong import (
     filing,
     genius,
     library as lib,
+    lrclib,
     microphones,
     models,
     originals,
@@ -127,7 +135,8 @@ _JOBS = {"songs": "window", "song": "window", "serve": "serve", "prepare": "wind
          "microphones": "sound", "microphone": "sound",
          "phone": "window",
          "add-song": "window", "remove-song": "window", "delete-take": "window", "discard": "window", "remove-original": "window", "remove-tab": "window", "undo": "window", "settle": "window", "drop-original": "window",
-         "search": "online", "original": "online", "add": "files", "keep-original": "models", "tab": "models", "wait-tab": "window", "stop-waiting": "window"}
+         "search": "online", "original": "online", "add": "files", "keep-original": "models", "tab": "models", "wait-tab": "window", "stop-waiting": "window",
+         "names": "lookup", "lyrics": "lookup", "best-lyrics": "lookup", "set-lyrics": "window", "edit-lyrics": "window"}
 UNDO_FOR = 7.0  # seconds what's deleted can be brought back
 RELEASE = "https://api.github.com/repos/lafarguem/zong/releases/latest"
 
@@ -282,6 +291,7 @@ class App:
         self._referring: set[str] = set()  # the songs whose original is being set
         self._unlike: dict[str, tuple] = {}  # those followed that may not be of the song, by its title
         self._recordings: dict[str, dict] = {}  # what was asked with "original" for those
+        self._sheets: dict[str, list[zong_core.Sheet]] = {}  # the lyrics last found for each song
         self._waiting: tuple[str, songsterr.Waiting] | None = None  # for the bookmark: for which song's tab
         self._adding = 0  # how many times recordings are being looked through
         self._added: dict[str, str] = {}  # the fingerprints of those given to the Filer -> their id in the session
@@ -416,7 +426,7 @@ class App:
         elif what in _JOBS:
             if what == "song":
                 self._open = asked.get("title")
-            elif what in ("original", "tab", "keep-original", "wait-tab"):
+            elif what in ("original", "tab", "keep-original", "wait-tab", "best-lyrics", "set-lyrics", "edit-lyrics"):
                 if (title := asked.get("title")) in self._referring:
                     return
                 self._referring.add(title)
@@ -883,6 +893,67 @@ class App:
         if not said:
             return self._unset(title, why)
         self._set(title, _in_app(said))
+
+    def _names(self, typed: str) -> None:
+        if any(what == "names" for what, _ in list(self._jobs["lookup"].queue)):  # more was typed meanwhile
+            return
+        try:
+            songs = lrclib.named(typed)
+        except lrclib.LrclibError:  # it's only a help
+            songs = []
+        self.say("names", typed=typed, songs=[{"title": song.title, "artist": song.artist} for song in songs])
+
+    def _lyrics(self, title: str, typed: str | None = None) -> None:
+        artist = self.songs.artist(title)
+        try:
+            found = lrclib.search(typed) if typed else lrclib.of(title, artist) or lrclib.of(title, None)
+        except lrclib.LrclibError as e:
+            return self._unset(title, f"{e}.")
+        self._sheets[title] = found
+        self.say("sheets", title=title, typed=typed or f"{title} {artist or ''}".strip(), sheets=[
+            {"id": sheet.id, "title": sheet.title, "artist": sheet.artist, "album": sheet.album, "timed": bool(sheet.since),
+             "length": feedback.clock(sheet.seconds) if sheet.seconds else None, "starts": " / ".join(sheet.text[:2])} for sheet in found])
+
+    def _best_lyrics(self, title: str) -> None:
+        listener = Referring(self.say, title)
+        try:
+            with listener.step("Looking for its lyrics on LRCLIB…"):
+                sheet = originals.find_lyrics(self.songs, title, self.settings.genius_token)
+        except (lrclib.LrclibError, ValueError) as e:
+            return self._unset(title, f"{str(e).rstrip('.')}.")
+        if sheet is None:
+            return self._unset(title, "LRCLIB has no lyrics that are this recording's.")
+        self._sheets[title] = [sheet]
+        self._jobs["window"].put(("set-lyrics", {"title": title, "id": sheet.id}))
+
+    def _set_lyrics(self, title: str, id: int) -> None:
+        sheet = next((sheet for sheet in self._sheets.get(title, []) if sheet.id == id), None)
+        if sheet is None:
+            return self._unset(title, "Look for its lyrics again.")
+        self._change_lyrics(title, lambda: originals.keep_lyrics(self.songs, title, sheet, Listener()))
+
+    def _edit_lyrics(self, title: str, text: str) -> None:
+        self._change_lyrics(title, lambda: originals.edit_lyrics(self.songs, title, text))
+
+    def _change_lyrics(self, title: str, change: Callable[[], int]) -> None:
+        """Its lyrics were maybe corrected by hand: replacing them can be undone."""
+        self._settle()
+        songs, file = self.songs, self.songs.original_files(title)[0]
+        try:
+            before, corrected = file.read_text(), (songs.original_data(title) or {}).get("lyrics", {}).get("edited")
+            lines = change()
+        except (OSError, ValueError) as e:
+            return self._unset(title, e if isinstance(e, ValueError) else "Set the original first, then its lyrics.")
+        after = file.read_text()
+
+        def back() -> None:
+            if file.exists() and file.read_text() == after:  # it wasn't changed since
+                files.replace_text(file, before)
+            self._set(title, "")
+
+        if corrected and after != before:
+            self._hold("Lyrics replaced", Gone(back, lambda: None))
+        self._set(title, "" if lines else "Those lyrics aren't what's sung in the recording, so the words heard in it are shown.")
 
     def _wait_tab(self, title: str) -> None:
         """Waits for a tab from the bookmark, and opens the page that tells how it's used. One song's at a time."""

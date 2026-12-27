@@ -94,7 +94,7 @@ class Original:
         """Its melody under its lyrics as written, when it has them: what takes are compared with, for the lines shown to be
         those, not the ones Whisper heard."""
         text = (self.lyrics or {}).get("text")
-        return as_written(text, self.melody) if text and self.melody else self.melody
+        return as_written(text, self.melody, (self.lyrics or {}).get("since")) if text and self.melody else self.melody
 
     @property
     def sung_along(self) -> bool:
@@ -560,8 +560,10 @@ class Library:
 
     def set_lyrics(self, song: str, lyrics: dict) -> None:
         """The song's lyrics as written, to show while singing along instead of the words heard in the recording:
-        {"from": the page they're from, "lines": as along.written() times them (none: they weren't the
-        recording's)}. They go with the original, as a tab does."""
+        {"from": where they're from ("you", if you wrote them), "title" and "artist" as they're named there, "text": line by line,
+        "since": when each line starts in the recording they were written for, if that's known, "edited": whether you corrected
+        them, "lines": as along.written() times them (none: they weren't the recording's)}. They go with the original, as a tab
+        does."""
         data = self._data_to_change(song)
         data["lyrics"] = lyrics
         self._write_original(song, data)

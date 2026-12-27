@@ -228,11 +228,15 @@ def song_options(ranked: list[tuple[str, float]], suggestion: genius.Candidate |
     return options
 
 
-def choice_named(name: str, songs: Library) -> Choice:
-    """The song you typed: one of yours however it's typed, a new one, or Unsorted if you typed that, or nothing."""
+def choice_named(name: str, songs: Library, artist: str | None = None) -> Choice:
+    """The song you typed: one of yours however it's typed, a new one (by that artist, if you said), or Unsorted if you typed
+    that, or nothing."""
     if lib.is_unsorted(name):
         return Choice(None)
-    return Choice(songs.find_song(name) or lib.folder_name(name) or None)
+    if song := songs.find_song(name):
+        return Choice(song)
+    song = lib.folder_name(name) or None
+    return Choice(song, artist=(artist or "").strip() or None if song else None)
 
 
 def save(heard: Heard, choice: Choice, songs: Library, listener: Listener, source: str | None = None,
@@ -476,7 +480,7 @@ def _asked(take: Sent | Found, session: phone.Session, songs: Library) -> Choice
     if "skip" in answer:
         return None
     return (options[answer["option"]][0] if "option" in answer
-            else Choice(None) if "unsorted" in answer else choice_named(answer["name"], songs))
+            else Choice(None) if "unsorted" in answer else choice_named(answer["name"], songs, answer.get("artist")))
 
 
 def file_found(found: Found, songs: Library, settings: config.Config, session: phone.Session, language: str | None,

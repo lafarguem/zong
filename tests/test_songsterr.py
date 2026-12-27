@@ -331,14 +331,14 @@ def test_a_song_is_found_with_its_title_and_artist_swapped_and_by_others_for_its
 def test_shed_original_asks_songsterr_before_the_bookmark_and_times_the_lyrics_by_its_notes(harbor, monkeypatch, tone):
     from datetime import datetime
 
-    from conftest import add_take
+    from conftest import add_take, sheet
     from test_melody import LINES
 
     from zong.lyrics import words
     from zong.melody import Melody
 
     add_take(harbor.library, tone, "Harbor Lights", 8, 13, datetime(2026, 6, 2, 20, 0), LINES, genius_id=7)
-    harbor.lyrics[7] = ("https://genius.com/harbor-lights-lyrics", LINES)
+    harbor.lyrics = [sheet(LINES)]
     sung = [w for line in LINES for w in words(line)]
     tune = [57, 60, 62, 64, 60, 57, 55, 59]
     under = " ".join(w[:2] + "-" + w[2:] if len(w) > 3 else w for w in sung)  # the longer words on two notes

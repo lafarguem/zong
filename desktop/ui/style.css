@@ -119,6 +119,18 @@ progress:not([value])::-webkit-progress-bar { background: none; }
 .menu .list .dim { font-weight: 400; }
 .menu .list button:is(:hover, :focus-visible) .dim { color: inherit; opacity: .72; }
 
+/* The songs a name being typed may be (suggesting() in main.js) */
+.suggesting { position: relative; flex: 1; display: flex; }
+.suggesting > input { flex: 1; }
+.suggesting .list { position: absolute; z-index: 3; top: calc(100% + 6px); left: -14px; right: -14px; padding: 6px; border-radius: 10px; background: var(--soft);
+                    box-shadow: 0 10px 30px rgba(0, 0, 0, .28); animation: unfold .14s ease-out; }
+.suggesting [role=option] { padding: 8px 8px; border-radius: 6px; font-weight: 600; cursor: default; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggesting .dim { margin-left: 6px; font-weight: 400; }
+.suggesting [role=option]:is(:hover, [aria-selected=true]) { background: var(--fg); color: var(--bg); }
+.suggesting [role=option]:is(:hover, [aria-selected=true]) .dim { color: inherit; opacity: .72; }
+dialog .suggesting .list { background: var(--bg); }
+dialog:has(.suggesting) { overflow: visible; }  /* they may go past its end */
+
 /* The tabs are the window's title bar: its own three buttons sit on their left. */
 #tabs { flex: none; display: flex; align-items: center; gap: 26px; height: 50px; padding: 0 24px 0 92px; -webkit-user-select: none;
         user-select: none; }
@@ -304,6 +316,12 @@ dialog h2 { flex: 1; margin: 0; font-weight: 800; font-size: 30px; line-height: 
 dialog form:not(.points) { display: flex; flex-direction: column; gap: 14px; }
 dialog p, dialog .answer { margin: 14px 0 0; }
 dialog .main { align-self: flex-start; margin-top: 10px; }
+dialog.wide { width: min(640px, calc(100vw - 48px)); }
+dialog .steps { margin: 0; padding-left: 20px; line-height: 1.7; }
+dialog .steps li::marker { color: var(--dim); }
+textarea { font: inherit; line-height: 1.6; color: var(--fg); background: none; border: 2px solid var(--line); border-radius: 10px; padding: 12px 14px; resize: none; }
+textarea:focus { outline: 0; border-color: var(--hot); }
+dialog textarea { height: min(440px, calc(100vh - 340px)); }
 dialog .wrap { margin-top: 22px; }
 dialog .wrap .main { align-self: auto; margin: 0; }
 .main.grave { background: var(--far); }

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import SONGS, add_take, hearing, mishear, recording
+from conftest import SONGS, add_take, hearing, mishear, recording, sheet
 from test_melody import LINES, sing
 
 from zong import along, audio, config, desktop, filing, isolate, library, models, originals, recorder, rmvpe, shelf, songsterr, youtube
@@ -527,6 +527,46 @@ def test_an_original_is_found_on_youtube_set_and_removed(harbor, zong, monkeypat
     assert harbor.window.last("song")["original"]["again"] == {"link": VIDEO.url}
     referring(harbor, do="remove-original")
     assert not zong.library.has_original("Harbor Lights")
+
+
+def test_lyrics_are_picked_corrected_and_brought_back(harbor, zong):
+    song, shouted = "Harbor Lights", [line.upper() for line in LINES]
+    assert "Set the original first" in referring(harbor, do="best-lyrics")["why"]
+    referring(harbor, do="original", file=str(harbor.mic))
+    harbor.do({"do": "song", "title": song})
+    zong.lyrics = [sheet(shouted, id=1, since=[1.0 + 5 * n for n in range(len(LINES))]), sheet(LINES, id=2, artist="Others"), sheet(["Not these words at all"] * 6, id=3)]
+    harbor.do({"do": "lyrics", "title": song, "typed": "harbor lights"})
+    harbor.window.wait(lambda: harbor.window.last("sheets"))
+    first = harbor.window.last("sheets")["sheets"][0]
+    assert zong.asked[-1] == {"q": "harbor lights"} and first == {
+        "id": 1, "title": song, "artist": "The Originals", "album": "Out", "timed": True, "length": "1:00", "starts": " / ".join(shouted[:2])}
+
+    shown = lambda: zong.library.original(song).lyrics
+    assert referring(harbor, do="set-lyrics", id=2)["said"] == "" and shown()["text"] == LINES
+    assert "aren't what's sung" in referring(harbor, do="set-lyrics", id=3)["said"]
+    assert "again" in referring(harbor, do="set-lyrics", id=9)["why"]
+    referring(harbor, do="best-lyrics")
+    harbor.window.wait(lambda: shown()["text"] == shouted)
+    harbor.window.wait(lambda: (harbor.window.last("song")["original"] or {}).get("lyrics") == f"{song} by The Originals, on LRCLIB")
+    assert harbor.window.last("song")["original"]["lyrics_text"] == "\n".join(shouted)
+
+    referring(harbor, do="edit-lyrics", text="\n".join([*shouted[:-1], LINES[-1]]))
+    assert shown()["text"][-1] == LINES[-1] and shown()["edited"] and len(shown()["since"]) == len(LINES)
+    referring(harbor, do="set-lyrics", id=1)  # what you corrected isn't lost at a click
+    assert harbor.window.last("gone")["text"] == "Lyrics replaced" and "edited" not in shown()
+    harbor.do({"do": "undo"})
+    harbor.window.wait(lambda: "edited" in shown())
+
+
+def test_a_song_is_named_from_the_first_letters(harbor, zong):
+    zong.lyrics = [sheet(LINES, id=1, title="Harbor Lights (Live)"), sheet(LINES, id=2), sheet(LINES, id=3, artist="Others")]
+    harbor.do({"do": "names", "typed": "harb"})
+    harbor.window.wait(lambda: harbor.window.last("names"))
+    assert harbor.window.last("names")["songs"] == [{"title": "Harbor Lights", "artist": "The Originals"}, {"title": "Harbor Lights", "artist": "Others"}]
+    zong.lyrics = None  # offline: nothing is suggested, and nothing is said of it
+    harbor.do({"do": "names", "typed": "harbo"})
+    harbor.window.wait(lambda: harbor.window.last("names")["typed"] == "harbo")
+    assert harbor.window.last("names")["songs"] == [] and not harbor.window.last("error")
 
 
 def test_a_recording_that_sounds_like_another_song_is_asked_about(harbor, zong):

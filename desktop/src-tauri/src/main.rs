@@ -227,6 +227,12 @@ fn open_release() -> Result<(), String> {
     open(RELEASE)
 }
 
+/// Opens the page Genius gives tokens on, in the browser.
+#[tauri::command]
+fn open_genius() -> Result<(), String> {
+    open("https://genius.com/api-clients")
+}
+
 /// Opens the licenses of what the app includes (packaging/licenses.py), to read them.
 #[tauri::command]
 fn open_licenses(app: AppHandle) -> Result<(), String> {
@@ -250,7 +256,8 @@ fn main() {
             send,
             pick,
             open_release,
-            open_licenses
+            open_licenses,
+            open_genius
         ])
         .build(tauri::generate_context!())
         .expect("Zong couldn't open its window")

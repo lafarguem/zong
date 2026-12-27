@@ -17,6 +17,16 @@ const APART: f64 = 1.0; // a line's words on a tab's notes this far (s) from whe
 const AROUND: f64 = 4.0; // …the same word being looked for this long before and after its note
 const SLOWEST: f64 = 1.5; // …and whole lines nobody heard are only kept where there's from FASTEST to this long a word
 const FASTEST: f64 = 0.15;
+const EARLY: f64 = 1.5; // …a line is sung from this long before when it's said to start, until this long after the next one does
+const NEARLY: f64 = 0.75; // …a word sung then counting this much
+const FIRST_WORDS: usize = 4; // of a line, those that tell when it starts
+const FURTHEST: f64 = 60.0; // how much sooner or later than in the recording its lyrics were timed in it can be, in steps…
+const STEP: f64 = 0.25; // …this long
+// …what's heard of the lines after a jump must outweigh this, a line's first words counting for 2.5 at most: the recording is cut there,
+// or has more. On 10 songs, 2 or 5 had a line sung over and over taken for another of them.
+const CUT: f64 = 8.0;
+const DRIFT: f64 = 0.15; // …and this, to have slid by a step
+const PLACED: f64 = 0.35; // of the lines, how many must be heard where they're said to be, for that to be believed
 const LINE_REST: f64 = 1.5; // a rest this long (s) between a tab's words ends a line
 const I_REST: f64 = 0.15; // …and one this long before an "I" does, a few words in
 
@@ -151,18 +161,25 @@ struct Noted<'a> {
 /// as that's where its block is drawn, and syllable by syllable. The heard words stay for what the tab doesn't write, moved by
 /// how far apart the two usually are, and for a line where the tab is off (APART). None if they aren't this recording's lyrics:
 /// too few of its heard words are in them, and of the tab's.
+///
+/// `since` is when each line starts in the recording they were timed in, as far as that's known (empty: it isn't). Each is then
+/// only looked for around there, so that a line sung several times isn't taken for another of them, and one nobody heard is
+/// shown all the same. On 10 songs, 3 had lines timed 10 to 60 s away from where they're sung without it, among those sung several
+/// times, and none with it; and 335 of their 336 lines were timed, for 315.
 #[uniffi::export]
-pub fn written_lines(text: Vec<String>, heard: &Heard, sung: Vec<TabWord>) -> Option<Vec<SungLine>> {
+pub fn written_lines(text: Vec<String>, since: Vec<Option<f64>>, heard: &Heard, sung: Vec<TabWord>) -> Option<Vec<SungLine>> {
     let theirs: Vec<Written> = text.iter().enumerate().flat_map(|(line, text)| words(text).into_iter().map(move |word| Written { word, line })).collect();
     let tab: Vec<Noted> = sung.iter().map(|tab| Noted { word: words(&tab.text).concat(), tab }).filter(|noted| !noted.word.is_empty()).collect();
     let written: Vec<&str> = theirs.iter().map(|w| w.word.as_str()).collect();
-    let was_heard = same_words(&written, &heard.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>());
-    let on_notes = same_words(&written, &tab.iter().map(|w| w.word.as_str()).collect::<Vec<_>>());
+    let starts = Starts::of(&theirs, &since, heard);
+    let was_heard =
+        same_words(&written, &heard.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), |i, j| starts.fits(theirs[i].line, heard.words[j].start));
+    let on_notes = same_words(&written, &tab.iter().map(|w| w.word.as_str()).collect::<Vec<_>>(), |i, j| starts.fits(theirs[i].line, tab[j].tab.start));
     let enough = |pairs: &[(usize, usize)], of: usize| of > 0 && pairs.len() as f64 >= MIN_HEARD * of as f64;
     if !enough(&was_heard, heard.words.len()) && !enough(&on_notes, tab.len()) {
         return None;
     }
-    let timing = Timing { text: &text, theirs, heard, tab, was_heard: was_heard.into_iter().collect() };
+    let timing = Timing { text: &text, theirs, starts, heard, tab, was_heard: was_heard.into_iter().collect() };
     let mut by_ear = HashSet::new(); // the lines not timed by their notes
     loop {
         let noted: BTreeMap<usize, usize> = on_notes.iter().copied().filter(|(i, _)| !by_ear.contains(&timing.theirs[*i].line)).collect();
@@ -177,11 +194,13 @@ pub fn written_lines(text: Vec<String>, heard: &Heard, sung: Vec<TabWord>) -> Op
 /// What's heard in a song's original, under its lyrics as written: each word heard is in the line of the written word it is. One
 /// that's none of them, misheard, is in the line of the word written where it is between those around it. A line mostly made of
 /// those is looked for on its own, as they may be sung in another order than they're written. As it was heard, if they aren't this
-/// recording's lyrics.
+/// recording's lyrics. `since`: as in written_lines().
 #[uniffi::export]
-pub fn as_written(text: Vec<String>, heard: &Heard) -> Heard {
+pub fn as_written(text: Vec<String>, since: Vec<Option<f64>>, heard: &Heard) -> Heard {
     let theirs: Vec<Written> = text.iter().enumerate().flat_map(|(line, text)| words(text).into_iter().map(move |word| Written { word, line })).collect();
-    let pairs = same_words(&theirs.iter().map(|w| w.word.as_str()).collect::<Vec<_>>(), &heard.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>());
+    let starts = Starts::of(&theirs, &since, heard);
+    let texts = (theirs.iter().map(|w| w.word.as_str()).collect::<Vec<_>>(), heard.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>());
+    let pairs = same_words(&texts.0, &texts.1, |i, j| starts.fits(theirs[i].line, heard.words[j].start));
     if pairs.is_empty() || (pairs.len() as f64) < MIN_HEARD * heard.words.len() as f64 {
         return heard.clone();
     }
@@ -204,7 +223,7 @@ pub fn as_written(text: Vec<String>, heard: &Heard) -> Heard {
         let here = from..from + line.len();
         from = here.end;
         let matched = pairs.iter().filter(|(_, j)| here.contains(j)).count();
-        if 2 * matched >= line.len() {
+        if 2 * matched >= line.len() || starts.known() {
             continue;
         }
         let alike: Vec<Vec<f64>> = line.iter().map(|word| theirs.iter().map(|other| likeness(&word.text, &other.word)).collect()).collect();
@@ -219,9 +238,110 @@ pub fn as_written(text: Vec<String>, heard: &Heard) -> Heard {
     Heard { lines: text, words, ..heard.clone() }
 }
 
+/// When each line starts, as the lyrics say, but in this recording.
+struct Starts(Vec<Option<f64>>);
+
+impl Starts {
+    /// Their recording may start sooner or later than this one, or be another cut of it: how much later each line is here is what
+    /// has its first words heard where they'd be, being the same from one line to the next unless enough words say otherwise.
+    /// Nothing is known if too few lines are heard there: it's another recording's times.
+    fn of(theirs: &[Written], since: &[Option<f64>], heard: &Heard) -> Self {
+        let mut lines: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+        for word in theirs {
+            lines.entry(word.line).or_default().push(&word.word);
+        }
+        let timed: Vec<(usize, f64, Vec<&str>)> = lines.into_iter().filter_map(|(n, words)| Some((n, since.get(n).copied().flatten()?, words))).collect();
+        let steps = (FURTHEST / STEP) as usize;
+        let shift = |step: usize| (step as f64 - steps as f64) * STEP;
+        let count = 2 * steps + 1;
+        let told = |time: f64, words: &[&str]| {
+            let mut told = vec![0.0; count];
+            for (k, word) in words.iter().take(FIRST_WORDS).enumerate() {
+                // The first word says when the line starts; the next ones, only that it has by then, however slowly it's sung.
+                let (soonest, latest) = (FASTEST * k as f64, SLOWEST * k as f64);
+                let mut best = vec![0.0; count];
+                for other in heard
+                    .words
+                    .iter()
+                    .filter(|other| (other.start - time).abs() <= FURTHEST + SLOWEST * FIRST_WORDS as f64 && likeness(word, &other.text) >= SAME_WORD)
+                {
+                    for (step, best) in best.iter_mut().enumerate() {
+                        let into = other.start - time - shift(step);
+                        let away = f64::max(soonest - into, into - latest).max(0.0);
+                        *best = f64::max(*best, (1.0 - away / EARLY) * if k == 0 { 1.0 } else { 0.5 });
+                    }
+                }
+                told.iter_mut().zip(best).for_each(|(told, best)| *told += best);
+            }
+            told
+        };
+        let mut scores = vec![0.0_f64; count];
+        let (mut ways, mut all) = (Vec::new(), Vec::new());
+        for (_, time, words) in &timed {
+            let told = told(*time, words);
+            let top = (0..count).max_by(|&a, &b| scores[a].total_cmp(&scores[b])).unwrap_or(steps);
+            let from: Vec<usize> = (0..count)
+                .map(|step| {
+                    let slid =
+                        [step.checked_sub(1), Some(step + 1).filter(|&next| next < count)].into_iter().flatten().map(|near| (near, scores[near] - DRIFT));
+                    [(top, scores[top] - CUT)].into_iter().chain(slid).fold((step, scores[step]), |best, other| if other.1 > best.1 { other } else { best }).0
+                })
+                .collect();
+            let cost = |from: usize, step: usize| {
+                if from == step {
+                    0.0
+                } else if from.abs_diff(step) == 1 {
+                    DRIFT
+                } else {
+                    CUT
+                }
+            };
+            scores = (0..count).map(|step| scores[from[step]] - cost(from[step], step) + told[step]).collect();
+            ways.push(from);
+            all.push(told);
+        }
+        let mut step = (0..count).max_by(|&a, &b| scores[a].total_cmp(&scores[b])).unwrap_or(steps);
+        let (mut starts, mut there) = (vec![None; since.len()], 0);
+        for (k, (n, time, _)) in timed.iter().enumerate().rev() {
+            starts[*n] = Some((time + shift(step)).max(0.0));
+            there += usize::from(all[k][step] >= 1.0);
+            step = ways[k][step];
+        }
+        if timed.is_empty() || (there as f64) < PLACED * timed.len() as f64 { Self(Vec::new()) } else { Self(starts) }
+    }
+
+    fn known(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    fn at(&self, line: usize) -> Option<f64> {
+        self.0.get(line).copied().flatten()
+    }
+
+    fn next(&self, line: usize) -> Option<f64> {
+        self.0.iter().skip(line + 1).flatten().next().copied()
+    }
+
+    /// How much a word of that line may be the one sung then, from 0 to 1: less so a little before the line, or once the next one
+    /// starts, as that's likelier one of theirs.
+    fn fits(&self, line: usize, time: f64) -> f64 {
+        let since = self.0.iter().take(line + 1).rev().flatten().next().copied().unwrap_or(f64::NEG_INFINITY); // its own, or that of the last line before it that has one
+        let until = self.next(line).unwrap_or(f64::INFINITY);
+        let away = f64::max(since - time, time - until);
+        if away <= 0.0 {
+            1.0
+        } else if away <= EARLY {
+            NEARLY
+        } else {
+            0.0
+        }
+    }
+}
+
 struct Timing<'a> {
     text: &'a [String],
     theirs: Vec<Written>,
+    starts: Starts,
     heard: &'a Heard,
     tab: Vec<Noted<'a>>,
     was_heard: HashMap<usize, usize>, // which of the words heard each written one is
@@ -246,6 +366,7 @@ impl Timing<'_> {
             }
         }
         self.by_ear(&mut times, &noted, apart);
+        self.as_said(&mut times);
         self.fill(&mut times, &noted, apart);
         let mut found: BTreeMap<usize, SungLine> = BTreeMap::new();
         for (i, (Written { word, line: n }, time)) in self.theirs.iter().zip(times).enumerate() {
@@ -313,6 +434,37 @@ impl Timing<'_> {
             }
             if let Some((start, _)) = times[i] {
                 latest = start;
+            }
+        }
+    }
+
+    /// Has a line nobody heard sung when the lyrics say it is, as fast as the others.
+    fn as_said(&self, times: &mut Times) {
+        let mut paces: Vec<f64> = times
+            .windows(2)
+            .zip(self.theirs.windows(2))
+            .filter(|(_, words)| words[0].line == words[1].line)
+            .filter_map(|(pair, _)| Some(pair[1]?.0 - pair[0]?.0))
+            .collect();
+        paces.sort_by(f64::total_cmp);
+        let pace = paces.get(paces.len() / 2).copied().unwrap_or(WORD_SECONDS).clamp(FASTEST, SLOWEST);
+        let mut latest: f64 = 0.0;
+        for from in 0..times.len() {
+            let line = self.theirs[from].line;
+            let first = from == 0 || self.theirs[from - 1].line != line;
+            if let (true, Some(since)) = (first, self.starts.at(line)) {
+                let to = (from..times.len()).find(|&k| self.theirs[k].line != line).unwrap_or(times.len());
+                if times[from..to].iter().all(Option::is_none) {
+                    let next = times[to..].iter().flatten().next().map(|(start, _)| *start);
+                    let since = since.max(latest);
+                    let until = [self.starts.next(line), next].into_iter().flatten().fold(since + pace * (to - from) as f64, f64::min);
+                    if until - since >= FASTEST * (to - from) as f64 {
+                        spread(&mut times[from..to], since, until);
+                    }
+                }
+            }
+            if let Some((_, end)) = times[from] {
+                latest = latest.max(end);
             }
         }
     }
@@ -409,8 +561,8 @@ fn spread(times: &mut [Option<(f64, f64)>], low: f64, high: f64) {
 
 /// Which written word is which heard one, the two texts laid along each other from start to end (a global alignment: a word
 /// matching scores up to 2, a word left out on either side costs 1). A pair is only kept next to another one: alone among words
-/// left out, it's a chance meeting of two "the"s.
-fn same_words(theirs: &[&str], heard: &[&str]) -> Vec<(usize, usize)> {
+/// left out, it's a chance meeting of two "the"s. `fits`: how much two of them may be the same, from 0 to 1.
+fn same_words(theirs: &[&str], heard: &[&str], fits: impl Fn(usize, usize) -> f64) -> Vec<(usize, usize)> {
     #[derive(Clone, Copy, PartialEq)]
     enum Move {
         Both,
@@ -433,7 +585,8 @@ fn same_words(theirs: &[&str], heard: &[&str]) -> Vec<(usize, usize)> {
         let like = &alike[theirs[i]];
         let mut row = vec![-(i as f64) - 1.0; m + 1];
         for j in 0..m {
-            let both = above[j] + if like[j] > 0.0 { 2.0 * like[j] } else { -1.0 };
+            let same = if like[j] > 0.0 { like[j] * fits(i, j) } else { 0.0 };
+            let both = above[j] + if same > 0.0 { 2.0 * same } else { -1.0 };
             let mut best = (both, Move::Both);
             for (score, how) in [(above[j + 1] - 1.0, Move::Written), (row[j] - 1.0, Move::Heard)] {
                 if score > best.0 {
@@ -449,7 +602,7 @@ fn same_words(theirs: &[&str], heard: &[&str]) -> Vec<(usize, usize)> {
         let how = moves[(i - 1) * m + j - 1];
         i -= usize::from(how != Move::Heard);
         j -= usize::from(how != Move::Written);
-        if how == Move::Both && alike[theirs[i]][j] > 0.0 {
+        if how == Move::Both && alike[theirs[i]][j] > 0.0 && fits(i, j) > 0.0 {
             pairs.push((i, j));
         }
     }

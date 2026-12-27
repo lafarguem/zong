@@ -127,10 +127,11 @@ def from_tab(words: list[list]) -> list[dict]:
     return shown(zong_core.tab_lines(tab_words(words)))
 
 
-def written(text: list[str], melody, words: list[list] | None = None) -> list[dict] | None:
+def written(text: list[str], melody, words: list[list] | None = None, since: list[float | None] | None = None) -> list[dict] | None:
     """The same, of a song's lyrics as written, line by line: each word at the time it was heard in the recording, or that of
-    the note a tab writes it on (core/src/lines.rs). None if they aren't this recording's lyrics."""
-    lines = zong_core.written_lines(text, melody.heard(), tab_words(words))
+    the note a tab writes it on (core/src/lines.rs). `since` is when each line starts, in the recording they were timed in, if that's
+    known. None if they aren't this recording's lyrics."""
+    lines = zong_core.written_lines(text, since or [], melody.heard(), tab_words(words))
     return None if lines is None else shown(lines)
 
 
