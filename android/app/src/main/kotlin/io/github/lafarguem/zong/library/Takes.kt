@@ -85,6 +85,20 @@ class Takes(private val folder: File, private val hides: (Held) -> Boolean = { f
         return take
     }
 
+    /** One recorded elsewhere, `at` that time: `wav` is moved here. */
+    fun add(wav: File, at: Long, seconds: Double): Take {
+        val taken = all.map(Take::started).toSet()
+        val started = generateSequence(at) { it + 1 }.first { it !in taken }  // the Mac tells those it's sent apart by it
+        val take = Take(UUID.randomUUID().toString(), started, seconds, null, false, listOf(Track("1.wav", "")), State.Kept)
+        val own = folder.resolve(take.id).apply(File::mkdirs)
+        try {
+            if (!wav.renameTo(file(take))) throw IOException("it can't be moved")
+            write(take)
+        } catch (error: IOException) { own.deleteRecursively(); throw error }
+        all = (listOf(take) + all).sortedByDescending(Take::started)
+        return take
+    }
+
     /** What one just recorded is worth, as the Mac tells too (core/src/take.rs). It's mended first, if it was cut short: one that can't be is kept. It takes a moment,
      * off the main thread. */
     fun worth(take: Take): Recorded {

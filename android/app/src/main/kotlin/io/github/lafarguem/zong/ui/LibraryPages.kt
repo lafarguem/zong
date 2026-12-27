@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.animation.core.Animatable
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -91,7 +93,7 @@ import kotlinx.coroutines.launch
     val song = places.song
     Rising(places.replaying, { ReplayPage(app, places, it) }) {
         when {
-            song == null -> Lists(app, places, lists, scrolls)
+            song == null -> Lists(app, may, places, lists, scrolls)
             places.singing -> SingPage(app, may, places)
             else -> SongPage(app, places, app.songs[song])
         }
@@ -111,26 +113,29 @@ import kotlinx.coroutines.launch
 }
 
 /** Your songs and your takes, side by side: swipe from one to the other, or tap its name. */
-@Composable private fun Lists(app: Zong, places: Places, lists: PagerState, scrolls: List<LazyListState>) = Column(Modifier.fillMaxSize()) {
+@Composable private fun Lists(app: Zong, may: May, places: Places, lists: PagerState, scrolls: List<LazyListState>) = Column(Modifier.fillMaxSize()) {
     val scope = rememberCoroutineScope()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files -> if (files.isNotEmpty()) { app.adder.add(files); may.telling() } }
     val at by remember { derivedStateOf { lists.currentPage + lists.currentPageOffsetFraction } }
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = EDGE), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
         for ((page, name) in listOf("Songs", "Takes").withIndex()) Box(Modifier.fillMaxHeight().tap { scope.launch { lists.animateScrollToPage(page) } }, Alignment.Center) {
             Text(name, Type.page, lerp(colors.dim, colors.fg, (1 - abs(at - page)).coerceIn(0f, 1f)))  // it follows the finger
         }
         Box(Modifier.weight(1f).offset(x = 10.dp), Alignment.CenterEnd) {
-            if (lists.targetPage == 0) IconButton(Icons.Plus, "Add a song") { places.original = Adding(null) }
+            val songs = lists.targetPage == 0  // it adds to the list it's over
+            IconButton(Icons.Plus, if (songs) "Add a song" else "Add recordings") { if (songs) places.original = Adding(null) else pick.launch(arrayOf("audio/*", "video/*")) }
         }
     }
     HorizontalPager(lists, Modifier.weight(1f), beyondViewportPageCount = 1) { page ->
         if (page == 0) Songs(app, places, scrolls[0]) else Takes(app, places, scrolls[1])
     }
-    app.sync.getting?.let { (done, of) -> if (of > 1) Getting(done, of, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
+    app.sync.getting?.let { (done, of) -> if (of > 1) Getting("Getting your songs…", done, of) }
+    app.adder.going?.let { (done, of) -> Getting(if (of == 1) "Adding your recording…" else "Adding your recordings…", done, of) }
 }
 
-/** Songs are coming from the Mac. */
-@Composable private fun Getting(done: Int, of: Int, modifier: Modifier) = Column(modifier) {
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Getting your songs…", Type.small, colors.dim); Text("$done of $of", Type.small, colors.dim) }
+/** Songs are coming from the Mac, or recordings from this phone. */
+@Composable private fun Getting(what: String, done: Int, of: Int) = Column(Modifier.padding(horizontal = EDGE, vertical = 8.dp)) {
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(what, Type.small, colors.dim); if (of > 1) Text("$done of $of", Type.small, colors.dim) }
     Progress(done.toFloat() / of, Modifier.padding(top = 8.dp))
 }
 

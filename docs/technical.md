@@ -447,6 +447,12 @@ the `zong` command, if you use both. macOS may ask for the microphone again afte
   (see [Recording from your phone](#recording-from-your-phone)). It's then up whenever the app is open.
 - **It opens with a zong.** A click skips it, and Settings turns the sound off.
 
+### On the phone
+
+- **Recordings you already have** are added with the + over the Library's Takes: one or several files, audio or video. They're left where they
+  are, and one that's still there as a take isn't added twice. A take is of when its recording says it was made, or else of when its file was last
+  changed. A silent file, or one that can't be read, isn't added, and it says so.
+
 ### On both
 
 A take you play on the phone, on its own or over the melody, goes on when you lock it or go to another app, with the phone's own

@@ -197,6 +197,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
         for (take in listOfNotNull((played as? Hearing)?.key as? Shown, places.take).distinctBy(places::same)) key(places.same(take)) { TakeDrawer(app, places, take, below) }
         if (places.unpairing) Notice("Unpair your Mac?", "Its songs and recordings go from this phone. They stay on your Mac, and the takes it hasn't sorted yet stay here.", below, "Unpair", app::unpair, asks = true) { places.unpairing = false }
         app.recorder.failed?.let { Notice("The take couldn't be recorded", it, below) { app.recorder.failed = null } }
+        app.adder.said?.let { (what, why) -> Notice(what, why, below) { app.adder.said = null } }
         may.refused?.let {
             val (title, why) = if (it == Manifest.permission.CAMERA) "Zong can't use the camera" to "It needs it to scan the code on your Mac." else "Zong can't hear you" to "It needs the microphone to record you, to tune and to follow you as you sing."
             Notice(title, "$why You can allow it in Android's settings.", below, "Open settings", may::settings) { may.refused = null }

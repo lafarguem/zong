@@ -1,5 +1,6 @@
 package io.github.lafarguem.zong.sound
 
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -54,6 +55,21 @@ fun opened(wav: File): Decoded {
     return Decoded(sound.getInt(24), sound.getShort(22).toInt(), wav, (sound.position(HEAD) as ByteBuffer).slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer())
 }
 
+/** Samples as 16 bits: a WAV's come as they're written in it, which can be in more. */
+fun sixteen(from: ByteBuffer, encoding: Int): ByteBuffer {
+    from.order(ByteOrder.LITTLE_ENDIAN)
+    val (bytes, next) = when (encoding) {
+        AudioFormat.ENCODING_PCM_8BIT -> 1 to { ((from.get().toInt() and 0xff) - 128 shl 8).toShort() }
+        AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3 to { from.get(); from.getShort() }
+        AudioFormat.ENCODING_PCM_32BIT -> 4 to { from.getShort(); from.getShort() }
+        AudioFormat.ENCODING_PCM_FLOAT -> 4 to { (from.getFloat().coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort() }
+        else -> return from
+    }
+    val to = ByteBuffer.allocate(from.remaining() / bytes * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+    while (to.hasRemaining()) to.putShort(next())
+    return to.flip() as ByteBuffer
+}
+
 /** Makes a WAV of any recording. Waits. */
 fun decode(file: File, wav: File) {
     val from = MediaExtractor()
@@ -82,7 +98,7 @@ fun decode(file: File, wav: File) {
                 }
                 val index = codec.dequeueOutputBuffer(info, 5_000)
                 if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) out = codec.outputFormat
-                if (index >= 0) { to.write(codec.getOutputBuffer(index)!!); codec.releaseOutputBuffer(index, false) }
+                if (index >= 0) { to.write(sixteen(codec.getOutputBuffer(index)!!, out.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT))); codec.releaseOutputBuffer(index, false) }
             }
         }
         head(wav.path, out.getInteger(MediaFormat.KEY_SAMPLE_RATE).toUInt(), out.getInteger(MediaFormat.KEY_CHANNEL_COUNT).toUInt())

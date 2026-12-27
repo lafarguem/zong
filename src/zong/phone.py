@@ -573,7 +573,7 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(400, error="what was heard in it can't be read")
         note = Note(song or None, self.headers.get("X-Sung-Along") == "yes", sent_as, heard)
-        if before := self.server.received_before(recorded_at, self.rfile, length):
+        if not sent_as and (before := self.server.received_before(recorded_at, self.rfile, length)):  # the app's are told apart by their ids
             return self._json(200, id=before[0], seconds=before[1], waiting=len(self.server.songs.waiting()))
         try:
             take, seconds, waiting = self.server.receive(self.rfile, length,

@@ -4,6 +4,7 @@ import io.github.lafarguem.zong.library.Undo
 import io.github.lafarguem.zong.library.Held
 import io.github.lafarguem.zong.library.Filed
 import io.github.lafarguem.zong.library.Take
+import io.github.lafarguem.zong.library.Adder
 import io.github.lafarguem.zong.library.Coming
 import android.app.Application
 import io.github.lafarguem.zong.library.Later
@@ -40,6 +41,7 @@ class Zong : Application() {
     val undo = Undo(scope)
     lateinit var news: News private set
     lateinit var takes: Takes private set
+    lateinit var adder: Adder private set
     lateinit var originals: Originals private set
     lateinit var youtube: YouTube private set
     lateinit var preparer: Preparer private set
@@ -77,6 +79,7 @@ class Zong : Application() {
         preparer = Preparer(this, originals, songs, youtube, listener, shared, scope)
         sorter = Sorter(this, takes, songs, models, listener, shared, preparer, scope)
         sync = Sync(this, settings, takes, songs, originals, later, sorter, shared, scope)
+        adder = Adder(this, takes, songs, scope) { sync.recorded() }
         background = Background(this) { recorder.now != null || singing.playing }
         // What's played stops for what would record it, and pauses for the tuner, that would hear it.
         recorder.starting = background::stop

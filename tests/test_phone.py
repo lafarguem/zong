@@ -623,6 +623,12 @@ def test_a_take_from_the_app_keeps_its_id_its_song_and_when_it_was_recorded(serv
     assert became(server, "a1b2")["song"] == "Été Indien"
 
 
+def test_two_takes_from_the_app_of_the_same_moment_are_both_kept(server, tmp_path):
+    song = recording(tmp_path, "take.wav").read_bytes()  # recordings added on the phone can have the same date
+    assert app_sends(server, song, "a1")[0] == 200 and app_sends(server, song, "b2")[0] == 200
+    assert {server.songs.noted(raw).sent_as for raw in server.songs.waiting()} == {"a1", "b2"}
+
+
 def test_the_app_finds_out_what_became_of_a_take_after_a_restart(server, tmp_path):
     source = recording(tmp_path, "take.wav")
     raw = server.songs.raw_path(datetime(2026, 9, 3))

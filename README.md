@@ -29,10 +29,12 @@ Both apps tell you when there's a newer version.
 
 ## What it does
 
-- **Files your takes by itself.** It knows a song by its lyrics, and asks you when it isn't sure. On the Mac, you can also
-  add recordings you already have.
+- **Files your takes by itself.** It knows a song by its lyrics, and asks you when it isn't sure. You can also add
+  recordings you already have.
 - **Shows how each song evolves,** take after take, and which lines to work on.
-- **Lets you sing along** to the original, with its melody and words scrolling by and your pitch drawn over them. Put headphones on.
+- **Makes a karaoke of a song,** from YouTube or a file of yours: it separates the singer from the band, and times the lyrics word by
+  word. Turn the singer down, or off, and sing along with the melody scrolling by and your pitch drawn over it. It plays in
+  Zong, and isn't exported as a video. Put headphones on.
 - **Replays a take over the melody,** to see where you were off.
 - **Tunes your guitar,** in standard and 11 other tunings.
 - **Works on both.** The phone works on its own; paired with your Mac, both have the same songs and takes.

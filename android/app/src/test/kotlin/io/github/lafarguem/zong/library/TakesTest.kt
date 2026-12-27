@@ -65,4 +65,13 @@ class TakesTest {
         takes.put(end(takes, record(takes, 2.0))!!.copy(state = State.Failed, why = NOTHING_HEARD))
         assertEquals(NOTHING_HEARD, Takes(folder.root).all[0].why)
     }
+
+    @Test fun `recordings added are sorted from the oldest, whenever they're added, and none is taken for another`() {
+        val takes = Takes(folder.newFolder())
+        fun add(at: Long) = takes.add(folder.newFile().apply { writeBytes(ByteArray(100)) }, at, 3.0)
+        val (late, early, same) = Triple(add(2_000), add(1_000), add(2_000))
+        assertEquals(listOf(same.id, late.id, early.id), takes.all.map(Take::id))
+        assertEquals(3, takes.all.map(Take::started).toSet().size)
+        assertEquals(takes.all, Takes(takes.file(late).parentFile!!.parentFile!!).all)
+    }
 }
