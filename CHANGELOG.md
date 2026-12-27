@@ -2,6 +2,14 @@
 
 What each version brings, to you. `packaging/release.sh` puts a version's part on its release page, and won't release one that has none.
 
+## 0.33.0
+
+- **Lyrics come from LRCLIB,** a free and open library, and no longer from Genius. It says when each line is sung, so repeated lines are shown at
+  the right time, and hardly any is left out. The lyrics your songs have stay until you replace them.
+- **Pick a song's lyrics, and correct them,** on its original's page: the best match, another from the list, or your own changes.
+- **Songs are suggested as you type,** when you add one or say which one a take is.
+- **Adding a Genius token is easier:** Settings takes you through it. It's still only needed to recognize songs you haven't recorded yet.
+
 ## 0.32.0
 
 - **Add recordings you already have, on the phone too:** in the Library, under Takes, tap + and pick one or several. Each is dated from when it
