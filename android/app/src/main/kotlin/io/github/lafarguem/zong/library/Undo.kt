@@ -20,14 +20,18 @@ sealed interface Held {
 /** What was just deleted, for as long as that can be undone: until then it's only hidden, so nothing is lost if the app is cut short. One thing at a time: deleting
  * another is being done with the one before. The Mac does the same (desktop.py). Used from the main thread. */
 class Undo(private val scope: CoroutineScope) {
-    class Gone(val said: String, val what: Held, val settle: () -> Unit)
+    class Gone(val said: String, val what: Held?, val settle: () -> Unit, val back: () -> Unit = {})
     var gone by mutableStateOf<Gone?>(null); private set
 
     fun hides(what: Held) = gone?.what == what
 
-    fun delete(said: String, what: Held, really: () -> Unit) {
+    fun delete(said: String, what: Held, really: () -> Unit) = offer(Gone(said, what, really))
+
+    /** What was there is replaced already: `back` puts it back. */
+    fun replace(said: String, back: () -> Unit) = offer(Gone(said, null, {}, back))
+
+    private fun offer(now: Gone) {
         settle()
-        val now = Gone(said, what, really)
         gone = now
         scope.launch {
             delay(LONG)
@@ -35,7 +39,11 @@ class Undo(private val scope: CoroutineScope) {
         }
     }
 
-    fun undo() { gone = null }
+    fun undo() {
+        val last = gone ?: return
+        gone = null
+        last.back()
+    }
 
     /** It's deleted, for good. */
     fun settle() {

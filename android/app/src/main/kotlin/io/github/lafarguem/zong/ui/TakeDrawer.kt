@@ -160,6 +160,7 @@ import java.io.File
         if (take.state == State.Question) {
             for ((i, option) in take.options.withIndex()) Box(Modifier.fillMaxWidth().tap { app.sync.answer(take, option = i) }.padding(vertical = 6.dp)) { Text(option, Type.name) }
             Field(name, "Another song", { if (name.isNotBlank()) app.sync.answer(take, name = name.trim()) }) { name = it }
+            Suggested(app, name, yours = true) { app.sync.answer(take, name = it.title, artist = it.artist.ifEmpty { null }) }
             if (name.isNotBlank()) Slab("Save", Modifier.fillMaxWidth()) { app.sync.answer(take, name = name.trim()) }
             else Link("Leave unsorted") { app.sync.answer(take) }
         }

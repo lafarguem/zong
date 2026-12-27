@@ -47,7 +47,11 @@ def search(typed: str) -> list[zong_core.Sheet]:
 
 def named(typed: str) -> list[zong_core.Named]:
     """The songs it may be the start of the name of."""
-    return zong_core.songs_named(_ask(q=typed), SUGGESTED)
+    answers = [_ask(q=typed)]
+    found = zong_core.songs_named(answers, typed, SUGGESTED)
+    if len(found) < SUGGESTED and (shorter := zong_core.all_but_last(typed)):
+        found = zong_core.songs_named([*answers, _ask(q=shorter)], typed, SUGGESTED)
+    return found
 
 
 def link(sheet: zong_core.Sheet) -> str:

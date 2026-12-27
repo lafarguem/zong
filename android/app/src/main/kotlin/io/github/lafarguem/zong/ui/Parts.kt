@@ -1,68 +1,54 @@
 package io.github.lafarguem.zong.ui
 
-import androidx.compose.foundation.clickable
-import io.github.lafarguem.zong.library.Undo
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.foundation.layout.ColumnScope
-import kotlin.math.abs
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.dismiss
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.math.sign
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.util.lerp
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -71,28 +57,51 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import io.github.lafarguem.zong.Zong
+import io.github.lafarguem.zong.library.Undo
+import io.github.lafarguem.zong.library.songsNamed
 import io.github.lafarguem.zong.sound.Microphone
 import io.github.lafarguem.zong.sound.Use
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.setProgress
+import java.io.IOException
+import kotlin.math.abs
+import kotlin.math.sign
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import uniffi.zong_core.Named
 
 val EDGE = 24.dp  // from the sides of the screen to what's on it
 val CLEAR = 64.dp  // the top of the screen, where a finger may not be felt: what's on a page starts under it
@@ -266,6 +275,32 @@ suspend fun unhurried(animate: suspend () -> Unit) {
         }
     }
 }
+
+/** The same, for what takes many lines. */
+@Composable fun Writing(value: String, name: String, onChange: (String) -> Unit) {
+    val line = colors.line
+    BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = name }, textStyle = Type.body.copy(color = colors.fg), cursorBrush = SolidColor(colors.hot),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) { field ->
+        Box(Modifier.heightIn(min = 200.dp).border(1.5.dp, line, RoundedCornerShape(12.dp)).padding(14.dp)) { field() }
+    }
+}
+
+/** Under a field for a song's name, the songs it may be as it's `typed`: those there are of that name, by LRCLIB. With `yours`, your own come first, without an artist. */
+@Composable fun Suggested(app: Zong, typed: String, yours: Boolean = false, onPick: (Named) -> Unit) {
+    var found by remember { mutableStateOf(emptyList<Named>()) }
+    LaunchedEffect(typed) {
+        if (typed.trim().length < 2) { found = emptyList(); return@LaunchedEffect }
+        delay(PAUSE)
+        try { found = withContext(Dispatchers.IO) { songsNamed(typed.trim()) } } catch (_: IOException) {} catch (_: JSONException) {}  // it's only a help
+    }
+    val mine = if (yours && typed.trim().length >= 2) app.songs.all.filter { it.title.contains(typed.trim(), ignoreCase = true) }.take(3).map { Named(it.title, "") } else emptyList()
+    for (song in mine + found) Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).tap { onPick(song) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Text(song.title, Type.strong, modifier = Modifier.weight(1f, fill = false), lines = 1)
+        Text(song.artist.ifEmpty { "yours" }, Type.small, colors.dim, Modifier.widthIn(max = 150.dp), lines = 1)
+    }
+}
+
+private const val PAUSE = 250L  // how long after the last letter they're looked for, in ms
 
 /** What's picked, to tap for the others. It opens `up`, or down. */
 @Composable fun <T> Menu(options: List<T>, picked: T, name: (T) -> String, modifier: Modifier = Modifier, up: Boolean = false, enabled: Boolean = true, atEnd: Boolean = false, onPick: (T) -> Unit) {

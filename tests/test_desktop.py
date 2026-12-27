@@ -547,8 +547,8 @@ def test_lyrics_are_picked_corrected_and_brought_back(harbor, zong):
     assert "again" in referring(harbor, do="set-lyrics", id=9)["why"]
     referring(harbor, do="best-lyrics")
     harbor.window.wait(lambda: shown()["text"] == shouted)
-    harbor.window.wait(lambda: (harbor.window.last("song")["original"] or {}).get("lyrics") == f"{song} by The Originals, on LRCLIB")
-    assert harbor.window.last("song")["original"]["lyrics_text"] == "\n".join(shouted)
+    harbor.window.wait(lambda: (harbor.window.last("song")["original"] or {}).get("lyrics_text") == "\n".join(shouted))
+    assert harbor.window.last("song")["original"]["lyrics"] == f"{song} by The Originals, on LRCLIB"
 
     referring(harbor, do="edit-lyrics", text="\n".join([*shouted[:-1], LINES[-1]]))
     assert shown()["text"][-1] == LINES[-1] and shown()["edited"] and len(shown()["since"]) == len(LINES)
@@ -563,6 +563,9 @@ def test_a_song_is_named_from_the_first_letters(harbor, zong):
     harbor.do({"do": "names", "typed": "harb"})
     harbor.window.wait(lambda: harbor.window.last("names"))
     assert harbor.window.last("names")["songs"] == [{"title": "Harbor Lights", "artist": "The Originals"}, {"title": "Harbor Lights", "artist": "Others"}]
+    harbor.do({"do": "names", "typed": "harbor li"})  # LRCLIB only finds whole words
+    harbor.window.wait(lambda: harbor.window.last("names")["typed"] == "harbor li")
+    assert [asked["q"] for asked in zong.asked[-2:]] == ["harbor li", "harbor"] and len(harbor.window.last("names")["songs"]) == 2
     zong.lyrics = None  # offline: nothing is suggested, and nothing is said of it
     harbor.do({"do": "names", "typed": "harbo"})
     harbor.window.wait(lambda: harbor.window.last("names")["typed"] == "harbo")

@@ -8,7 +8,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.zong_core.Guess
 import uniffi.zong_core.Known
-import uniffi.zong_core.sameTitle
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -118,10 +117,9 @@ class Songs(private val folder: File, private val heard: File, private val later
 
     private fun known(title: String) = runCatching { JSONObject(place(title).resolve("known.json").readText()) }.getOrNull()
 
-    /** Which song it is on Genius, and who sings it, if that's known. Waits. */
-    fun geniusId(title: String): Long? = known(title)?.number("genius_id")?.toLong() ?: guess(title)?.id
-    fun artist(title: String): String? = originals.place(title).resolve("artist").takeIf(File::exists)?.readText() ?: known(title)?.text("artist") ?: guess(title)?.artist
-    private fun guess(title: String) = takes.all.firstNotNullOfOrNull { take -> take.guess?.takeIf { take.song == title && take.state == State.Filed && sameTitle(it.title, title) } }
+    /** Who sings it, if that's known. Waits. */
+    fun artist(title: String): String? = originals.place(title).resolve("artist").takeIf(File::exists)?.readText() ?: known(title)?.text("artist") ?:
+        takes.all.filter { it.song == title && it.state == State.Filed }.firstNotNullOfOrNull(takes::artist)
 
     /** Its original, wherever it was set. Waits. */
     fun original(title: String): Original? = Original.of(title, if (title in originals.kept) originals.place(title) else place(title))

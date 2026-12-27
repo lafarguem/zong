@@ -258,9 +258,9 @@ class Sync(private val app: Application, private val settings: SharedPreferences
         if (there) soon() else sorter.soon()
     }
 
-    /** Says which song a take is: `option` of those it could be, a name, or none (unsorted). */
-    fun answer(take: Take, option: Int? = null, name: String? = null) {
-        if (take.macId == null) return sorter.answer(take, option, name)
+    /** Says which song a take is: `option` of those it could be, a name (and who sings it, if it was picked), or none (unsorted). */
+    fun answer(take: Take, option: Int? = null, name: String? = null, artist: String? = null) {
+        if (take.macId == null) return sorter.answer(take, option, name, artist)
         later.add(Change.answered(take.macId, if (option != null) mapOf("option" to option) else if (name != null) mapOf("name" to name) else mapOf("unsorted" to true)))
         takes.put(take.copy(state = State.Waiting, options = emptyList()))
         soon()

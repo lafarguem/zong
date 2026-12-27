@@ -110,12 +110,15 @@ class Sorter(private val app: Application, private val takes: Takes, private val
     }
 
     /** Says which song a take is: one of its options, a name, or none. */
-    fun answer(take: Take, option: Int?, name: String?) {
+    fun answer(take: Take, option: Int?, name: String?, artist: String? = null) {
         scope.launch {
             val listened = withContext(Dispatchers.IO) { takes.listened(take) } ?: return@launch takes.put(take.copy(state = State.Kept, options = emptyList(), guess = null))
             try {
                 if (option == 0 && take.guess != null) file(take, listened, take.guess)
-                else file(take, listened, (option?.let(take.options::get) ?: name)?.let { songs.named(it) })
+                else {
+                    if (artist != null) withContext(Dispatchers.IO) { takes.keep(take, listened, artist = artist) }
+                    file(take, listened, (option?.let(take.options::get) ?: name)?.let { songs.named(it) })
+                }
             } catch (error: IOException) { Log.w("zong", "a take couldn't be filed", error) }  // the storage is full: it's still asked
         }
     }

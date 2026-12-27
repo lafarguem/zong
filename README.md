@@ -47,8 +47,8 @@ Both apps tell you when there's a newer version.
 ## Getting started
 
 1. **Record a song** and stop: a minute or so later, it's filed and rated.
-2. **For Zong to recognize new songs,** add a free Genius token in Settings: create an API client on
-   [genius.com](https://genius.com/api-clients), and click "Generate Access Token". Without one, you name each new song once.
+2. **For Zong to recognize new songs,** add a free Genius token in Settings, which tells you how to get one. Without it,
+   you name each new song once.
 3. **Give a song its original,** from its page: found on YouTube, or a recording you have. You can then sing along to it, and
    your pitch is rated against its melody rather than only its scale.
 4. **Pair your phone** by scanning the QR code in the Mac app's Phone tab, from Settings in the phone's app.
@@ -57,8 +57,8 @@ Both apps tell you when there's a newer version.
 
 - **Ratings are a guide.** A point or two between takes means little, and harmonies or a melody changed on purpose count as off.
   You can change how strict they are in Settings.
-- **What goes online:** a few lyric lines, to Genius, to find a song and its lyrics; what you look for on YouTube or
-  Songsterr; and checks for newer versions. Never your recordings.
+- **What goes online:** a few lyric lines, to Genius, to find which song it is; a song's name and artist, to LRCLIB, for its
+  lyrics, and what you type when you name one; what you look for on YouTube or Songsterr; and checks for newer versions. Never your recordings.
 - **Your library is just folders** of audio files, in `~/Music/Zong` on the Mac: one folder per song, which you can rename or
   reorganize in Finder.
 

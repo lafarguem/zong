@@ -39,7 +39,8 @@ start using it, see the [README](../README.md).
 
 Songs are recognized and takes rated on your Mac, or your phone. Of the steps above, only step 4 goes online, and it sends only a few lyric
 lines, then the Genius id of the song they found, to ask whether it's a cover. It does the same with the words heard in a song's
-original, to get its lyrics, when Genius hasn't recognized a take of it. The only other times Zong
+original, to learn who sings it, when that isn't known. The song's title and artist then go to [LRCLIB](https://lrclib.net), a free
+and open library of lyrics, for its own, and so does what you type in the apps to name a song or look for its lyrics. The only other times Zong
 goes online are when you ask it to find a song's original on YouTube
 (see [Rating against the original melody](#rating-against-the-original-melody)), or to get a tab from Songsterr.
 The desktop app also asks GitHub whether there's a newer version when it opens, as the Android app does once a day, and keeps the yt-dlp it installs up to
@@ -182,7 +183,7 @@ record is recognized by the lyrics of its original. If you pick none, nothing is
 **Several songs at once.** `zong original --batch` does this for every song that has no original yet, or
 for the songs you name (`zong original --batch harbor 'night river'`, one argument each). You pick each
 song's original first, so the questions all come at the start. Then each one is downloaded and followed
-in turn, gets its lyrics from Genius and its tab from Songsterr, and nothing more is asked: you can leave it
+in turn, gets its lyrics from LRCLIB and its tab from Songsterr, and nothing more is asked: you can leave it
 running. A recording whose lyrics don't match your takes of its song isn't kept. Any song Songsterr has no
 tab for is listed at the end, so you can pick one with the bookmark (`zong original harbor --songsterr`).
 yt-dlp isn't bundled with Zong because YouTube keeps changing, so it needs updating every few weeks
@@ -205,7 +206,7 @@ Closest to it:
   “the lanterns swing above the harbor wall”  typically 24¢ off · within 20¢ in 2 of 7 takes
 ```
 
-The lines shown, there and for each take, are the song's as Genius writes them. Without lyrics from Genius (or when they aren't
+The lines shown, there and for each take, are the song's as LRCLIB writes them, or as you corrected them. Without lyrics (or when they aren't
 what's sung in the original), they're those heard in the original.
 
 `zong progress harbor --lines` shows every line: how far from the melody it's typically sung, either way, and
@@ -271,17 +272,20 @@ not the recording. Nothing is recorded.
   `--no-tab` goes back to the melody heard. The tab goes with the original: set another recording,
   and give the tab again. Repeats and alternate endings are followed; a Guitar Pro file with alternate endings or
   jumps (D.S., coda) isn't read.
-- The words under the picture are the song's lyrics as Genius writes them, when Genius recognized one of your takes
-  of it, or else recognizes the original as a song of that title: each word shown when the same word was heard in the recording, so what Whisper misheard reads right. They're
-  fetched from the song's page on genius.com when you set the original (and by `zong serve`, once, for originals
-  set before); `zong original harbor` says where they're from. A line misheard all through is shown when the words heard in its place were sung. On 9 songs, 274 of Genius's
-  289 lines were timed this way; a line nothing was heard of (a "woah", a backing voice) is left out. Without them (Genius
-  out of reach, or its lyrics not those sung in the recording), the words heard in the recording are shown.
-  A tab from Songsterr writes the words under the voice's notes (a Guitar Pro file doesn't): Genius's words are
+- The words under the picture are the song's lyrics as LRCLIB writes them: each word shown when the same word was heard in the
+  recording, so what Whisper misheard reads right. They're fetched when you set the original, by the song's title and artist: of those
+  found, the ones with the most of the words heard. `zong original harbor` says where they're from. In the apps, the original's page
+  lets you pick others or correct them. A line misheard all through is shown when the words heard in its place were sung.
+  Most of LRCLIB's lyrics say when each line starts, in a recording that may be another version: Zong finds how much sooner or later
+  yours is, all through the song, then looks for each line's words around then. A line sung several times is so told from the others, and one nothing was heard of
+  (a "woah", a backing voice) is shown when it's said to start. On 10 songs, 335 of 336 lines were timed this way, 315 by the words
+  alone, which also put some repeated lines up to a minute off. Without lyrics (LRCLIB
+  out of reach, or none that are sung in the recording), the words heard in the recording are shown. Lyrics got from Genius by earlier versions are kept until you replace them.
+  A tab from Songsterr writes the words under the voice's notes (a Guitar Pro file doesn't): the lyrics' words are
   then shown when their note comes, as that's where its block is, and syllable by syllable where the tab splits
   the word the same way. The words heard still time what the tab doesn't write, and a line whose notes are more
   than a second from where its words were heard (a syllable too many in the tab, and its words slide). A line
-  Genius writes more times than the tab's singer sings it is left out. On 2 songs, the notes timed 204 of 242
+  the lyrics have more times than the tab's singer sings it is left out. On 2 songs, the notes timed 204 of 242
   and 114 of 118 words; a word's note started 0.15 and 0.3 s after the word was heard, typically. `zong serve`
   gets the words of tabs kept before this, once.
 - Two sliders set how loud the band and the singer are: turn the singer down once you know the melody, and both

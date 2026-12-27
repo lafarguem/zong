@@ -88,6 +88,7 @@ class Zong : Application() {
         replaying = Replaying(this, songs, models, listener, background) { sync.mac?.takeIf { sync.there } }
         sorter.alone = { !sync.there }
         preparer.starting = undo::settle
+        preparer.replaced = undo::replace
         preparer.changed = { sorter.rate(); sync.soon() }
         if (settings.getInt("shown", 1) != SHOWN) {
             sorter.rate()

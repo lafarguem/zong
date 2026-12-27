@@ -1,7 +1,5 @@
 package io.github.lafarguem.zong.library
 
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.Mutex
 import android.app.Application
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -11,21 +9,6 @@ import io.github.lafarguem.zong.sound.KEPT_RATE
 import io.github.lafarguem.zong.sound.Listener
 import io.github.lafarguem.zong.sound.decode
 import io.github.lafarguem.zong.sound.encode
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
-import uniffi.zong_core.Unusable
-import uniffi.zong_core.guitarPro
-import uniffi.zong_core.limits
-import uniffi.zong_core.lyricsIn
-import uniffi.zong_core.place
-import uniffi.zong_core.sameTitle
-import uniffi.zong_core.singsAnother
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -33,6 +16,23 @@ import java.nio.ByteOrder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import uniffi.zong_core.Sheet
+import uniffi.zong_core.Unusable
+import uniffi.zong_core.guitarPro
+import uniffi.zong_core.limits
+import uniffi.zong_core.place
+import uniffi.zong_core.sameTitle
+import uniffi.zong_core.singsAnother
 
 /** It can't be used, for a reason to show. */
 private class Unfit(why: String) : IOException(why)
@@ -43,9 +43,11 @@ class Preparer(private val app: Application, private val originals: Originals, p
                private val shared: Shared, private val scope: CoroutineScope) {
     var changed: () -> Unit = {}  // a song's original isn't the same any more
     var starting: () -> Unit = {}  // …or is about to be another
+    var replaced: (String, () -> Unit) -> Unit = { _, _ -> }  // what was there, by hand, isn't any more: how to put it back
     private val turn = Mutex()  // one change at a time
-    /** What's being done to a song's tab, or why it couldn't be. */
-    val said = mutableStateMapOf<String, Said>()
+    /** What's being done to a song's tab, or to its lyrics, or why it couldn't be. */
+    val said = mutableStateMapOf<Pair<String, Part>, Said>()
+    enum class Part(val there: String) { Tab("Songsterr"), Lyrics("LRCLIB") }
     data class Said(val what: String, val busy: Boolean)
 
     fun next() = originals.coming.find { it.stage == Stage.Waiting }
@@ -136,13 +138,9 @@ class Preparer(private val app: Application, private val originals: Originals, p
         val (title, desk) = coming.title to originals.desk(coming.title)
         withContext(Dispatchers.IO) {
             val original = Original.of(title, desk) ?: throw IOException("it can't be read")
-            var artist = coming.artist ?: songs.artist(title)
-            quietly {
-                val known = songs.geniusId(title)
-                val guess = if (known != null && artist != null) null else shared.token?.let { identify(original.heard!!.lines, it) }?.takeIf { sameTitle(it.title, title) }
-                artist = artist ?: guess?.artist
-                (known ?: guess?.id)?.let { "https://genius.com/songs/$it" }?.let { page -> original.write(page, lyricsIn(read(page))) }
-            }
+            val artist = coming.artist ?: artist(title, original)
+            val corrected = songs.original(title)?.takeIf(Original::corrected)?.json?.getJSONObject("lyrics")  // by you, for the recording it had
+            if (corrected == null || !original.time(corrected)) quietly { original.write(lyrics(title, artist, original)) }
             quietly { findTab(title, artist, original.contour)?.let(original::follow) }
             original.save()
             recording(desk)?.delete()
@@ -151,6 +149,15 @@ class Preparer(private val app: Application, private val originals: Originals, p
         originals.arrived(title)
         changed()
     }
+
+    /** Who sings it: Genius may tell, by the words heard. */
+    private fun artist(title: String, original: Original): String? = songs.artist(title) ?: shared.token?.let { token ->
+        try { identify(original.heard!!.lines, token)?.takeIf { sameTitle(it.title, title) }?.artist } catch (_: IOException) { null } catch (_: JSONException) { null }
+    }
+
+    /** The likeliest of the lyrics LRCLIB has. Null if it has none of that recording. */
+    private fun lyrics(title: String, artist: String?, original: Original): Sheet? =
+        original.likeliest(lyricsOf(title, artist)) ?: artist?.let { original.likeliest(lyricsOf(title, null)) }  // maybe written another way there
 
     private inline fun quietly(what: () -> Unit) { try { what() } catch (_: IOException) {} catch (_: JSONException) {} catch (_: Unusable) {} }
 
@@ -178,13 +185,38 @@ class Preparer(private val app: Application, private val originals: Originals, p
     fun removeTab(title: String) = change(title) { it.follow(null) }
 
     private fun tab(title: String, doing: String, none: String, lay: (Original) -> Laid?) {
-        if (said[title]?.busy == true) return
-        starting()
-        said[title] = Said(doing, true)
-        change(title) { original -> original.follow(lay(original) ?: throw Unfit(none)) }
+        begin(title, Part.Tab, doing) { original -> original.follow(lay(original) ?: throw Unfit(none)) }
     }
 
-    private fun change(title: String, what: (Original) -> Unit) {
+    // Its lyrics. They're kept even if they aren't what's sung, for you to correct them: the page says it.
+
+    fun findLyrics(title: String) = begin(title, Part.Lyrics, "Looking on LRCLIB…") { original ->
+        val sheet = lyrics(title, artist(title, original), original) ?: throw Unfit("LRCLIB has no lyrics that are this recording's")
+        original.write(sheet)
+    }
+
+    fun setLyrics(title: String, sheet: Sheet) = begin(title, Part.Lyrics, "Timing them…") { it.write(sheet) }
+    fun editLyrics(title: String, text: String) = begin(title, Part.Lyrics, "Timing them…") { it.edit(text) }
+
+    private fun begin(title: String, part: Part, doing: String, what: (Original) -> Unit) {
+        if (Part.entries.any { said[title to it]?.busy == true }) return
+        starting()
+        said[title to part] = Said(doing, true)
+        change(title, part) { original ->
+            val before = original.json.optJSONObject("lyrics")?.toString()?.takeIf { part == Part.Lyrics && original.corrected }
+            what(original)
+            val after = original.json.optJSONObject("lyrics")?.toString()
+            if (before != null && after != before) scope.launch { replaced("Lyrics replaced") { putBack(title, before, after) } }
+        }
+    }
+
+    /** The lyrics from before, unless they were changed since. */
+    private fun putBack(title: String, before: String, after: String?) {
+        said[title to Part.Lyrics] = Said("Putting them back…", true)
+        change(title, Part.Lyrics) { original -> if (original.json.optJSONObject("lyrics")?.toString() == after) original.json.put("lyrics", JSONObject(before)) }
+    }
+
+    private fun change(title: String, part: Part = Part.Tab, what: (Original) -> Unit) {
         scope.launch {
             val why = turn.withLock { withContext(Dispatchers.IO) {
                 try {
@@ -193,11 +225,11 @@ class Preparer(private val app: Application, private val originals: Originals, p
                     val about = original.save()
                     withContext(Dispatchers.Main) { originals.keep(about) }
                     null
-                } catch (error: Unfit) { error.message } catch (_: IOException) { "Songsterr can't be reached" } catch (_: JSONException) { "That tab can't be read" } catch (_: Unusable) { "That tab can't be read" }
+                } catch (error: Unfit) { error.message } catch (_: IOException) { "${part.there} can't be reached" } catch (_: JSONException) { "What ${part.there} answered can't be read" } catch (_: Unusable) { "That tab can't be read" }
             } }
-            if (why == null) { said.remove(title); changed() } else {
+            if (why == null) { said.remove(title to part); changed() } else {
                 if (title !in originals.kept) originals.forget(title)  // the Mac's stays as it is
-                said[title] = Said(why, false)
+                said[title to part] = Said(why, false)
             }
         }
     }

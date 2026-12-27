@@ -120,12 +120,15 @@ class Takes(private val folder: File, private val hides: (Held) -> Boolean = { f
     }
 
     /** What was heard in it, for the Mac, and to be filed once its song is known. */
-    fun keep(take: Take, listened: Listened, song: Guess? = null) {
-        val json = listened.json()
-        if (song != null) json.put("genius_id", song.id).put("artist", song.artist)
+    fun keep(take: Take, listened: Listened, song: Guess? = null, artist: String? = song?.artist) {
+        val json = listened.json().put("artist", artist)
+        if (song != null) json.put("genius_id", song.id)
         folder.resolve(take.id).takeIf(File::exists)?.resolve("listened.json")?.replace(json.toString())
     }
     fun listened(take: Take): Listened? = runCatching { listened(JSONObject(folder.resolve(take.id).resolve("listened.json").readText())) }.getOrNull()
+
+    /** Who sings the song of a take sorted here, if that was found with it. */
+    fun artist(take: Take): String? = runCatching { JSONObject(folder.resolve(take.id).resolve("listened.json").readText()).text("artist") }.getOrNull()
 
     /** The same, as it's sent: empty if it hasn't been sorted here. */
     fun heard(take: Take): ByteArray = if (take.state != State.Filed) ByteArray(0) else runCatching { folder.resolve(take.id).resolve("listened.json").readBytes() }.getOrDefault(ByteArray(0))

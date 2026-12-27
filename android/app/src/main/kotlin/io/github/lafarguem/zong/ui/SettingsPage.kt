@@ -181,7 +181,7 @@ private fun figure(value: Double) = (value * 100).roundToInt().let { if (it % 10
 
 @Composable private fun Token(app: Zong, done: () -> Unit) {
     var typed by remember { mutableStateOf("") }
-    var said by remember { mutableStateOf("Finds songs you haven't recorded yet. It's free, from genius.com/api-clients.") }
+    var said by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun save() {
         val token = typed.trim().ifEmpty { return }
@@ -196,9 +196,20 @@ private fun figure(value: Double) = (value * 100).roundToInt().let { if (it % 10
             done()
         }
     }
+    val links = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("With a token, Zong recognizes songs you haven't recorded yet.", Type.body, colors.dim)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("1.", Type.body, colors.dim, Modifier.alignByBaseline())
+            Link("Open Genius", Modifier.alignByBaseline()) { links.openUri("https://genius.com/api-clients") }
+            Text("and sign in. It's free.", Type.body, modifier = Modifier.alignByBaseline())
+        }
+        for ((i, step) in listOf("Create an API client. Any name and website will do.", "Tap “Generate Access Token”, then paste it here.").withIndex()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("${i + 2}.", Type.body, colors.dim)
+            Text(step, Type.body)
+        }
         Field(typed, "Paste your token", ::save) { typed = it }
-        Text(said, Type.small, colors.dim)
+        if (said.isNotEmpty()) Text(said, Type.small, colors.dim)
         if (typed.isNotBlank()) Slab("Save", Modifier.fillMaxWidth(), onClick = ::save)
     }
 }

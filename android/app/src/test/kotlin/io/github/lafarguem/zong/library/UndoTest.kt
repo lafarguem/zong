@@ -42,6 +42,18 @@ class UndoTest {
         assertNull(undo.gone)
     }
 
+    @Test fun `what's replaced is put back, unless it's settled`() {
+        val back = mutableListOf<String>()
+        undo.replace("Lyrics replaced") { back += "1" }
+        undo.settle()
+        undo.undo()
+        assertEquals(emptyList<String>(), back)
+        undo.replace("Lyrics replaced") { back += "2" }
+        undo.undo()
+        assertEquals(listOf("2"), back)
+        assertNull(undo.gone)
+    }
+
     @Test fun `a song is shown without its take, its original or its tab until they're back`() {
         val library = folder.root.resolve("songs").apply { mkdirs() }
         library.resolve("songs.json").writeText("""[{"title": "Harbor Lights", "original": true}]""")

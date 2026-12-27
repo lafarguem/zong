@@ -1,6 +1,7 @@
 package io.github.lafarguem.zong.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -24,10 +27,17 @@ import androidx.compose.ui.unit.dp
 import io.github.lafarguem.zong.Zong
 import io.github.lafarguem.zong.library.About
 import io.github.lafarguem.zong.library.Coming
+import io.github.lafarguem.zong.library.Preparer.Part
 import io.github.lafarguem.zong.library.Song
 import io.github.lafarguem.zong.library.Stage
 import io.github.lafarguem.zong.library.Video
+import io.github.lafarguem.zong.library.lyricsFor
+import io.github.lafarguem.zong.library.lyricsOf
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import uniffi.zong_core.Sheet
 
 /** How setting an original goes, in a few words. */
 fun Coming.said() = when (stage) {
@@ -65,10 +75,23 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
     var there by remember(adding) { mutableStateOf<Pair<Coming?, About?>>(null to null) }
     if (open) there = adding.title?.let(app::coming) to adding.title?.let { app.songs[it]?.original }  // it stays as it was while it closes
     val (coming, about) = there
-    Drawer(below, open, { places.original = null }, {}) {
+    var lyrics by remember(adding) { mutableStateOf<Lyrics?>(null) }  // being changed
+    Drawer(below, open, { places.original = null }, {
+        (lyrics as? Lyrics.Edited)?.let { edited ->
+            Slab("Save", Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 12.dp)) { if (edited.text != edited.before) app.preparer.editLyrics(adding.title!!, edited.text); lyrics = null }
+        }
+    }) {
+        BackHandler(open && lyrics != null) { lyrics = null }  // in the drawer, whose own would close it
         Column(Modifier.fillMaxWidth().padding(horizontal = EDGE).padding(bottom = 32.dp), Arrangement.spacedBy(24.dp)) {
             if (adding.title != null && coming != null && !replacing) OnItsWay(app, coming, { replacing = true }) { open = false }
-            else if (adding.title != null && about != null && !replacing) Set(app, adding.title, about, { replacing = true }) { open = false }
+            else if (adding.title != null && about != null && !replacing) when (val changing = lyrics) {
+                null -> Set(app, adding.title, about, { lyrics = it }, { replacing = true }) { open = false }
+                Lyrics.Picked -> LyricsFinder(app, adding.title) { app.preparer.setLyrics(adding.title, it); lyrics = null }
+                is Lyrics.Edited -> {
+                    Heading("Lyrics", "A line each. They're timed again once saved.") {}
+                    Writing(changing.text, "Lyrics of ${adding.title}") { lyrics = Lyrics.Edited(changing.before, it) }
+                }
+            }
             else Finder(app, adding.title) { title ->
                 replacing = false
                 places.song = title
@@ -78,6 +101,15 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
         }
     }
 }
+
+/** How a song's lyrics are being changed: picked on LRCLIB, or corrected. */
+private sealed interface Lyrics {
+    data object Picked : Lyrics
+    data class Edited(val before: String, val text: String) : Lyrics
+}
+
+/** What there is of a song's lyrics to show: whose they are, if they're written, and all of them. */
+private class Written(val whose: String?, val sung: Boolean, val text: String)
 
 @Composable private fun OnItsWay(app: Zong, coming: Coming, onReplace: () -> Unit, onClose: () -> Unit) {
     Heading(coming.name ?: coming.title, coming.said()) { Delete { app.drop(coming); onClose() } }
@@ -95,10 +127,12 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
     }
 }
 
-@Composable private fun Set(app: Zong, title: String, about: About, onReplace: () -> Unit, onClose: () -> Unit) {
-    val said = app.preparer.said[title]
+@Composable private fun Set(app: Zong, title: String, about: About, onLyrics: (Lyrics) -> Unit, onReplace: () -> Unit, onClose: () -> Unit) {
+    val said = app.preparer.said[title to Part.Tab]
+    val timing = app.preparer.said[title to Part.Lyrics]
+    val written by produceState<Written?>(null, title, about, timing) { value = withContext(Dispatchers.IO) { app.songs.original(title)?.run { Written(whose, sung, text) } } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) app.preparer.readTab(title, it) }
-    val idle = said?.busy != true
+    val idle = said?.busy != true && timing?.busy != true
     val tab = about.tab
     Heading(title, "Original") { Delete { app.removeOriginal(title); onClose() } }
     Column {
@@ -110,12 +144,54 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
         if (tab != null && tab.tracks.size > 1) Setting("Melody", tab.track) {
             Actions("Change", idle, *tab.tracks.map { it to { app.preparer.pickTrack(title, tab, it) } }.toTypedArray())
         }
+        val whose = written?.whose
+        Setting("Lyrics", timing?.what ?: when { written == null -> ""; whose == null -> "As heard in the recording"; written?.sung == false -> "$whose (not what's sung here)"; else -> whose.orEmpty() }, wrong = timing?.busy == false) {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Actions(if (whose == null) "Add" else "Change", idle, "Best match on LRCLIB" to { app.preparer.findLyrics(title) }, "Choose on LRCLIB" to { onLyrics(Lyrics.Picked) })
+                Link("Edit", enabled = idle && written != null) { written?.let { onLyrics(Lyrics.Edited(it.text, it.text)) } }
+            }
+        }
     }
 }
+
+/** Finds lyrics on LRCLIB: those of the song, or of what's typed. */
+@Composable private fun LyricsFinder(app: Zong, song: String, onPicked: (Sheet) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var asked by remember { mutableStateOf("") }  // empty: the song itself
+    var found by remember { mutableStateOf<List<Sheet>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var again by remember { mutableIntStateOf(0) }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(asked, again) {
+        found = null
+        failed = false
+        try {
+            found = withContext(Dispatchers.IO) {
+                if (asked.isNotEmpty()) return@withContext lyricsFor(asked)
+                val artist = app.songs.artist(song)
+                lyricsOf(song, artist).ifEmpty { if (artist == null) emptyList() else lyricsOf(song, null) }
+            }
+        } catch (_: IOException) { failed = true } catch (_: JSONException) { failed = true }
+    }
+    Heading("Lyrics", "Which are the original's?") {}
+    Field(query, "Song and artist", { if (query.isNotBlank()) { focus.clearFocus(); asked = query.trim(); again++ } }) { query = it }
+    val sheets = found
+    if (failed) { Text("LRCLIB can't be reached", Type.small, colors.far); Link("Try again") { again++ } }
+    else if (sheets == null) Waiting()
+    else if (sheets.isEmpty()) Text("Nothing found", Type.body, colors.dim)
+    else for (sheet in sheets) Column(Modifier.fillMaxWidth().tap { onPicked(sheet) }) {
+        Text(sheet.title, Type.strong, lines = 1)
+        Text(listOfNotNull(sheet.artist, sheet.album, sheet.seconds?.let { clock(it.toInt()) }, if (sheet.since.isNotEmpty()) "synced" else null).joinToString(" · "), Type.small, colors.dim, lines = 1)
+        Text(sheet.text.take(2).joinToString(" / "), Type.small, colors.dim, lines = 1)
+    }
+}
+
+@Composable private fun Waiting() = repeat(6) { Column(Modifier.height(44.dp), Arrangement.spacedBy(8.dp)) { Loading(Modifier.fillMaxWidth(0.8f).height(18.dp), colors.line); Loading(Modifier.fillMaxWidth(0.4f).height(14.dp), colors.line) } }
 
 /** Finds a recording on YouTube, or picks one on this phone. */
 @Composable private fun Finder(app: Zong, song: String?, onAdded: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf("") }  // of the names suggested
     var artist by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf<String?>(null) }  // what's looked for, once it is
@@ -143,6 +219,7 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
     Text(song ?: "Add a song", Type.title, lines = 2)
     if (song == null) Column {
         Field(name, "Song") { name = it; asked = null }
+        if (asked == null && name != picked) Suggested(app, name) { name = it.title; picked = it.title; artist = it.artist }
         Field(artist, "Artist", ::search) { artist = it; asked = null }
     } else Field(query, "Search YouTube", ::search) { query = it; asked = null }
     if (asked == null) {
@@ -151,7 +228,7 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
         Link("Choose a file", enabled = ready) { pick.launch(arrayOf("audio/*", "video/*")) }
     } else {
         val videos = found
-        if (videos == null) repeat(6) { Column(Modifier.height(44.dp), Arrangement.spacedBy(8.dp)) { Loading(Modifier.fillMaxWidth(0.8f).height(18.dp), colors.line); Loading(Modifier.fillMaxWidth(0.4f).height(14.dp), colors.line) } }
+        if (videos == null) Waiting()
         else if (videos.isEmpty()) Text("Nothing found", Type.body, colors.dim)
         else for (video in videos) Column(Modifier.fillMaxWidth().height(44.dp).tap { title().let { app.preparer.add(it, singer(), video); app.sorter.soon(); onAdded(it) } }) {
             Text(video.title, Type.strong, lines = 1)

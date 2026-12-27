@@ -136,17 +136,32 @@ pub struct Named {
     pub artist: String,
 }
 
-/// The songs in LRCLIB's answer to a search, `most` of them at most: each once, whichever versions of it there are.
+/// What to look for as well while the last word of what's `typed` may not be whole: LRCLIB only finds whole words. None if there's
+/// just the one.
 #[uniffi::export]
-pub fn songs_named(answer: &str, most: u32) -> Vec<Named> {
-    let Ok(Value::Array(found)) = serde_json::from_str(answer) else { return Vec::new() };
+pub fn all_but_last(typed: &str) -> Option<String> {
+    typed.trim().rsplit_once(char::is_whitespace).map(|(before, _)| before.trim().to_owned())
+}
+
+/// The songs in LRCLIB's answers whose title and artist have all the words `typed`, the last ones maybe only begun: those that start
+/// with it first, `most` of them at most, each once, whichever versions of it there are.
+#[uniffi::export]
+pub fn songs_named(answers: Vec<String>, typed: &str, most: u32) -> Vec<Named> {
+    let sought = words(typed);
     let mut seen = HashSet::new();
-    found
-        .iter()
-        .filter_map(|one| Some(Named { title: plain(one["trackName"].as_str()?), artist: one["artistName"].as_str()?.trim().to_owned() }))
-        .filter(|song| !song.title.is_empty() && !song.artist.is_empty() && seen.insert((words(&song.title), words(&song.artist))))
-        .take(most as usize)
-        .collect()
+    let mut found = Vec::new();
+    for one in answers.iter().filter_map(|answer| serde_json::from_str::<Vec<Value>>(answer).ok()).flatten() {
+        let (Some(title), Some(artist)) = (one["trackName"].as_str(), one["artistName"].as_str()) else { continue };
+        let song = Named { title: plain(title), artist: artist.trim().to_owned() };
+        let (named, by) = (words(&song.title), words(&song.artist));
+        let fits = sought.iter().all(|word| named.iter().chain(&by).any(|other| other.starts_with(word)));
+        if song.title.is_empty() || song.artist.is_empty() || !fits || !seen.insert((named.clone(), by)) {
+            continue;
+        }
+        found.push((!named.join(" ").starts_with(&sought.join(" ")), song));
+    }
+    found.sort_by_key(|(later, _)| *later);
+    found.into_iter().map(|(_, song)| song).take(most as usize).collect()
 }
 
 /// Lyrics once edited.
@@ -235,12 +250,30 @@ mod tests {
 
     #[test]
     fn a_song_is_named_once() {
-        let songs = songs_named(ANSWER, 5);
+        let songs = songs_named(vec![ANSWER.into()], "harbor", 5);
         assert_eq!(
             songs.iter().map(|song| (song.title.as_str(), song.artist.as_str())).collect::<Vec<_>>(),
             [("Harbor Lights", "The Tide"), ("Harbor Lights", "Others")]
         );
-        assert!(songs_named(ANSWER, 1).len() == 1 && songs_named("oops", 5).is_empty());
+        assert!(songs_named(vec![ANSWER.into()], "harbor", 1).len() == 1 && songs_named(vec!["oops".into()], "harbor", 5).is_empty());
+    }
+
+    #[test]
+    fn songs_are_found_by_a_word_begun() {
+        let answer = |songs: &[(&str, &str)]| {
+            serde_json::to_string(&songs.iter().map(|(title, artist)| serde_json::json!({"trackName": title, "artistName": artist})).collect::<Vec<_>>())
+                .unwrap()
+        };
+        let whole = answer(&[("How to Sing Harbor Li", "Low")]);
+        let more = answer(&[("Harbor", "The Tide"), ("The Harbor Lights", "Others"), ("Harbor Lights", "The Tide"), ("Harbor Lights (Live)", "The Tide")]);
+        let titles = |typed: &str, most| {
+            songs_named(vec![whole.clone(), more.clone(), "<html>".into()], typed, most).into_iter().map(|song| song.title).collect::<Vec<_>>()
+        };
+        assert_eq!(titles("harbor li", 6), ["Harbor Lights", "How to Sing Harbor Li", "The Harbor Lights"]);
+        assert_eq!(titles("harbor li", 1), ["Harbor Lights"]);
+        assert_eq!(titles("harbor lights tid", 6), ["Harbor Lights"]); // its artist's name tells it too
+        assert_eq!(all_but_last(" harbor  li ").as_deref(), Some("harbor"));
+        assert_eq!(all_but_last("harbor"), None);
     }
 
     #[test]

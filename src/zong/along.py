@@ -21,10 +21,10 @@ while you sing: then what the microphone sends, or another one hears, is a take 
   On one song, the singer's own pitch through a written note was within half a semitone of it for 73% of the 450
   notes it was heard on, and within a semitone and a half for 92%.
 - The words shown are the ones heard in the recording (Whisper's), with what it mishears. With the song's lyrics
-  as written (Genius's, genius.lyrics()), those are shown instead, each word at the time the same word was heard
-  (written(), in core/src/lines.rs): the heard words say when, the written ones what. On 9 songs, 274 of Genius's 289 lines were timed
+  as written (LRCLIB's, lrclib.py), those are shown instead, each word at the time the same word was heard
+  (written(), in core/src/lines.rs): the heard words say when, the written ones what. On 10 songs, 315 of 336 lines were timed
   so; the others had no word that was heard, nor any other word heard in their place (a "woah" Whisper leaves out,
-  a backing voice's line). A tab from Songsterr writes the words under its notes: then a word is shown when its
+  a backing voice's line), and some sung over and over were taken for one another. Told when each line is said to start too, 335 were, those right. A tab from Songsterr writes the words under its notes: then a word is shown when its
   note comes, syllable by syllable, as that's where its block is. On 2 songs, a word's note started 0.15 and 0.3 s
   after the word was heard, typically, and within 0.25 s of that for 6 words in 10.
 - The louder your voice against your instrument, the more is shown: 97% of the sung moments with the voice 10 dB
