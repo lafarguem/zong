@@ -6,6 +6,11 @@ none.
 
 It's free, and your recordings stay on your own devices.
 
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/mac-song-dark.png"><img src="docs/pictures/mac-song-light.png" width="71%" alt="A song on the Mac: how its takes rated over time, and the lines furthest from the melody and closest to it"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-song-dark.png"><img src="docs/pictures/phone-song-light.png" width="26%" alt="The same song on the phone"></picture>
+</p>
+
 ## Get it
 
 | For | Get | Needs |
@@ -31,6 +36,11 @@ Both apps tell you when there's a newer version.
 - **Replays a take over the melody,** to see where you were off.
 - **Tunes your guitar,** in standard and 11 other tunings.
 - **Works on both.** The phone works on its own; paired with your Mac, both have the same songs and takes.
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/mac-replay-dark.png"><img src="docs/pictures/mac-replay-light.png" width="71%" alt="A take replayed over the melody on the Mac: green on the note, yellow a semitone off, red further"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-replay-dark.png"><img src="docs/pictures/phone-replay-light.png" width="26%" alt="The same on the phone"></picture>
+</p>
 
 ## Getting started
 
