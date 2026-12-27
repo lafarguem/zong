@@ -47,8 +47,8 @@ cp android/app/build/outputs/apk/release/app-release.apk "$apk"
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 "$tools/apksigner" verify --print-certs "$apk" 2>/dev/null | grep -q "certificate DN: CN=Zong$" || no "The Android app isn't signed with Zong's key."
 "$tools/aapt2" dump badging "$apk" | grep -q "versionName='$version'" || no "The Android app says it's another version."
-unzip -q "$apk" -d "$logs/apk"
-if grep -rlaF "$HOME" "$app" "$logs/apk"; then no "These say where they were built: the app isn't released."; fi
+if unzip -p "$apk" | grep -qaF "$HOME"; then no "The Android app says where it was built: it isn't released."; fi
+if grep -rlaF "$HOME" "$app"; then no "These say where they were built: the app isn't released."; fi
 
 say "Testing…"
 uv sync -q --frozen  # first, as the core is built with it: the checks all use it
