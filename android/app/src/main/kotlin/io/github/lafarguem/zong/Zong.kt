@@ -15,6 +15,7 @@ import io.github.lafarguem.zong.library.YouTube
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.edit
 import io.github.lafarguem.zong.library.Shared
+import io.github.lafarguem.zong.library.Sharer
 import io.github.lafarguem.zong.library.Songs
 import io.github.lafarguem.zong.library.Sorter
 import io.github.lafarguem.zong.library.Sync
@@ -57,6 +58,7 @@ class Zong : Application() {
     lateinit var shared: Shared private set
     lateinit var sorter: Sorter private set
     lateinit var sync: Sync private set
+    lateinit var sharer: Sharer private set
 
     override fun onCreate() {
         super.onCreate()
@@ -79,6 +81,7 @@ class Zong : Application() {
         preparer = Preparer(this, originals, songs, youtube, listener, shared, scope)
         sorter = Sorter(this, takes, songs, models, listener, shared, preparer, scope)
         sync = Sync(this, settings, takes, songs, originals, later, sorter, shared, scope)
+        sharer = Sharer(this, takes, songs, scope) { sync.mac }
         adder = Adder(this, takes, songs, scope) { sync.recorded() }
         background = Background(this) { recorder.now != null || singing.playing }
         // What's played stops for what would record it, and pauses for the tuner, that would hear it.

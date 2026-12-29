@@ -84,13 +84,19 @@ import java.io.File
     }) { if (one != null) FiledTake(app, places, one, listening) else if (other != null) HereTake(app, other, listening) }
 }
 
-/** Which take or original it is, and `delete` at the end of the line. */
+/** Which take or original it is, and `delete` at the end of the line, after what else can be done with it. */
 @Composable fun Heading(name: String, under: String, delete: @Composable () -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     Column(Modifier.weight(1f)) {
         Text(name, Type.title, lines = 2)
         Text(under, Type.small, colors.dim)
     }
     Box(Modifier.offset(x = 11.dp, y = (-8).dp)) { delete() }  // its icon is in line with the edge, and the name
+}
+
+/** Shares a take, and deletes it, at the top of its drawer. */
+@Composable private fun Acts(app: Zong, share: () -> Unit, delete: () -> Unit) = Row {
+    IconButton(Icons.Share, "Share", Modifier.size(46.dp, 56.dp), if (app.sharer.busy) colors.dim else colors.fg, onClick = share)
+    Delete(delete)
 }
 
 /** How it rated, on the line of the others' names, and what that's made of: those there are. */
@@ -107,7 +113,9 @@ import java.io.File
 }
 
 @Composable private fun FiledTake(app: Zong, places: Places, take: Filed, listening: Hearing) = Column(Modifier.padding(horizontal = EDGE).padding(bottom = 16.dp), Arrangement.spacedBy(20.dp)) {
-    Heading(take.song, "Take ${take.number} · ${day(take.recorded)}${if (take.sungAlong) " · sung along" else ""}") { Delete { listening.close(); app.delete(take) } }
+    Heading(take.song, "Take ${take.number} · ${day(take.recorded)}${if (take.sungAlong) " · sung along" else ""}") {
+        Acts(app, { app.sharer.share(take) }) { listening.close(); app.delete(take) }
+    }
     Scores(take.rated)
     Lines("Furthest from the melody", take.rated.furthest, app.recorder.now == null, listening::playFrom)
     Lines("Closest to the melody", take.rated.closest, app.recorder.now == null, listening::playFrom)
@@ -147,7 +155,7 @@ import java.io.File
             State.Filing -> if (take.song == null) "Sorting…" else "Rating…"
             else -> take.song ?: "Waiting"
         }, "${time(take.started)}${if (take.state == State.Short) " · ${clock(take.seconds.toInt())}" else ""}${if (take.sungAlong) " · sung along" else ""}") {
-            Delete { listening.close(); app.delete(take) }
+            Acts(app, { app.sharer.share(take) }) { listening.close(); app.delete(take) }
         }
         take.rated?.let { Scores(it) }
         if (take.macId == null && take.state in setOf(State.Kept, State.Filing) && !app.models.ready) Models(app)

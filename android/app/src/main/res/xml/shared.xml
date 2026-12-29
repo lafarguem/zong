@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- All that another app can be given: the copies of takes to share (Sharer.kt), each when you do. -->
+<paths>
+    <cache-path name="takes" path="shared/" />
+</paths>

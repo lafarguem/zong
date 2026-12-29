@@ -43,7 +43,7 @@ original, to learn who sings it, when that isn't known. The song's title and art
 and open library of lyrics, for its own, and so does what you type in the apps to name a song or look for its lyrics. The only other times Zong
 goes online are when you ask it to find a song's original on YouTube
 (see [Rating against the original melody](#rating-against-the-original-melody)), or to get a tab from Songsterr.
-The desktop app also asks GitHub whether there's a newer version when it opens, as the Android app does once a day, and keeps the yt-dlp it installs up to
+A take you share goes where you send it. The desktop app also asks GitHub whether there's a newer version when it opens, as the Android app does once a day, and keeps the yt-dlp it installs up to
 date from PyPI.
 
 ## How takes are rated
@@ -464,6 +464,10 @@ controls for what's playing. Swiping Zong away stops it.
 
 The Mac and the phone do the same with a take you stop. With less than 20 s of playing in it, the silence around it left out, it may be a false start: they ask
 whether to keep it before anything is done with it. A silent one isn't kept, and they say so; one under 1.5 s is a slip of the finger, and is dropped.
+
+**Sharing a take** opens the Mac's or the phone's own menu, with a copy of it: as an mp3 from the Mac, which makes one of an Apple Lossless take, and as an
+m4a from the phone, or an mp3 for a take that came from the Mac. The copy only has the take's name, and none of the transcript, rating and melody a take
+carries in its tags. **Show in Finder**, on the Mac, shows the take itself, which has them.
 
 What you delete is gone at once, and Undo brings it back for a few seconds (⌘Z too, on the Mac), or until you swipe that message away. After that a take is in the Mac's Trash; one that was only
 on the phone is gone for good. Removing a song or unpairing the phone can't be undone, so it's asked first.
