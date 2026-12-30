@@ -131,6 +131,17 @@ def to_mp3(src: Path, dst: Path) -> None:
           "-f", "mp3", str(dst)])
 
 
+def to_share(take: Path, dst: Path, title: str) -> Path:
+    """Makes a file of a take to give to others, and says where: `dst`, with the suffix of what it is. It only says its title, and nothing of what Zong
+    keeps in a take (its transcript, its rating…). Apple Lossless becomes an mp3, which anything plays; any other is as good as it was."""
+    lossless = take.suffix.lower() != ".mp3" and MP4(take).info.codec == "alac"
+    made = dst.with_name(dst.name + (".mp3" if lossless else take.suffix.lower()))
+    codec = _CODECS[".mp3"] if lossless else ["-codec:a", "copy"]
+    _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(take), "-vn", "-map_metadata", "-1", "-map_chapters", "-1",
+          *codec, "-metadata", f"title={title}", str(made)])
+    return made
+
+
 def for_phones(take: Path) -> tuple[str, bytes]:
     """A take as a phone can play it, and what kind of file that is: Android has nothing to read Apple Lossless with."""
     if take.suffix.lower() == ".mp3":

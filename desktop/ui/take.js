@@ -57,6 +57,9 @@ function takeShown(title, take, replayed) {
   }
   const more = make("div", undefined, "row wrap");
   if (replayed) more.append(button("Replay over the melody", () => show("replay", { song: title, take: take.number })));
+  const share = button("Share…", () => send("share-take", { title, file: take.file }));
+  share.classList.add("share");
+  more.append(share, button("Show in Finder", () => invoke("reveal", { path: take.path }).catch((why) => refuse(String(why)))));
   more.append(destroys("Delete", () => {
     unheard(take);
     closeTake();
@@ -64,6 +67,13 @@ function takeShown(title, take, replayed) {
   }));
   return [...parts, more];
 }
+
+/** The copy to share is made: macOS's menu opens under the button, if that take is still shown. */
+heard.share = ({ file, path }) => {
+  if (panel.inert || held !== file) return;
+  const { x, y, width, height } = inside.querySelector(".share").getBoundingClientRect();
+  invoke("share", { path, at: [x, y, width, height] }).catch((why) => refuse(String(why)));
+};
 
 function scored(take) {
   const rated = Object.entries(MEASURES).filter(([key]) => typeof take[key] === "number");

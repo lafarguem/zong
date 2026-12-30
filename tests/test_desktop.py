@@ -946,6 +946,21 @@ def test_a_take_is_deleted_and_the_song_shown_without_it(harbor, zong, trashed):
     harbor.window.wait(lambda: "isn't there" in (harbor.window.last("error") or {"text": ""})["text"])
 
 
+def test_a_take_is_shared_as_a_copy(harbor, zong):
+    path = zong.library.songs()["Harbor Lights"][0]
+    before = path.read_bytes()
+    harbor.do({"do": "share-take", "title": "Harbor Lights", "file": path.name})
+    harbor.window.wait(lambda: harbor.window.last("share"))
+    said = harbor.window.last("share")
+    shared = Path(said["path"])
+    assert said["file"] == path.name and shared.name == "Harbor Lights (take 1).mp3"
+    assert shared.exists() and path.read_bytes() == before
+    harbor.do({"do": "share-take", "title": "Harbor Lights", "file": "../" + path.name})
+    harbor.window.wait(lambda: "isn't there" in (harbor.window.last("error") or {"text": ""})["text"])
+    harbor.close()
+    assert not shared.exists()
+
+
 def undo(app):
     app.window.wait(lambda: (app.window.last("gone") or {"text": None})["text"])
     app.do({"do": "undo"})

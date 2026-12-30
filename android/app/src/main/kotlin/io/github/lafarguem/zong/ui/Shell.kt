@@ -225,6 +225,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
         if (places.unpairing) Notice("Unpair your Mac?", "Its songs and recordings go from this phone. They stay on your Mac, and the takes it hasn't sorted yet stay here.", above, "Unpair", app::unpair, asks = true) { places.unpairing = false }
         app.recorder.failed?.let { Notice("The take couldn't be recorded", it, above) { app.recorder.failed = null } }
         app.adder.said?.let { (what, why) -> Notice(what, why, above) { app.adder.said = null } }
+        app.sharer.failed?.let { Notice("The take couldn't be shared", it, above) { app.sharer.failed = null } }
         may.refused?.let {
             val (title, why) = if (it == Manifest.permission.CAMERA) "Zong can't use the camera" to "It needs it to scan the code on your Mac." else "Zong can't hear you" to "It needs the microphone to record you, to tune and to follow you as you sing."
             Notice(title, "$why You can allow it in Android's settings.", above, "Open settings", may::settings) { may.refused = null }

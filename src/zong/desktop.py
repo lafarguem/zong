@@ -31,6 +31,7 @@ It's told {"do": …}:
   edit-song (title, name, artist)  give it another name, and say who sings it ("" if that's not known): "renamed" comes back
   remove-song (title)              one with no takes
   delete-take (title, file)        to the Trash; without `title`, one of the unsorted
+  share-take (title, file)         a copy to give to others: "share" comes back once it's made
   microphones / microphone (name)  to pick the one to record with: "microphones" says which there are
   settings / save (settings, move)   move: whether to take the recordings along to another library
 
@@ -60,6 +61,7 @@ It says {"event": …}:
   microphones  (microphones, chosen, usual)   those connected; the one to record with, None for the Mac's usual one
   settings  (settings, defaults) / saved / unsaved (why, moves)
   restart                          to be started again: the library is another
+  share  (file, path)              the copy of that take to share
   gone  (text)                     what was just deleted, while "undo" brings it back; null once it doesn't
   note  (text) / done  (text)      what went on, and that what was asked is done
   error  (text)                    what couldn't be
@@ -137,7 +139,7 @@ def _suggested_microphone() -> str | None:
 _JOBS = {"songs": "window", "song": "window", "serve": "serve", "prepare": "window", "compare": "ahead", "settings": "window", "save": "window",
          "microphones": "sound", "microphone": "sound",
          "phone": "window",
-         "add-song": "window", "edit-song": "window", "edit-sent": "window", "remove-song": "window", "delete-take": "window", "discard": "window", "remove-original": "window", "remove-tab": "window", "undo": "window", "settle": "window", "drop-original": "window",
+         "add-song": "window", "edit-song": "window", "edit-sent": "window", "remove-song": "window", "delete-take": "window", "share-take": "share", "discard": "window", "remove-original": "window", "remove-tab": "window", "undo": "window", "settle": "window", "drop-original": "window",
          "search": "online", "original": "online", "add": "files", "keep-original": "models", "tab": "models", "wait-tab": "window", "stop-waiting": "window",
          "names": "lookup", "lyrics": "lookup", "best-lyrics": "lookup", "set-lyrics": "window", "edit-lyrics": "window"}
 UNDO_FOR = 7.0  # seconds what's deleted can be brought back
@@ -304,6 +306,7 @@ class App:
         self._added: dict[str, str] = {}  # the fingerprints of those given to the Filer -> their id in the session
         self._gone: Gone | None = None  # used by the "window" thread alone, until it's over
         self._scratch: Path | None = None  # where downloads go: each is deleted once it's followed
+        self._shared: Path | None = None  # where the copies of takes to share go, until the app is closed
         data, uv = os.environ.get("ZONG_DATA"), os.environ.get("ZONG_UV")  # from the app (main.rs)
         self._ytdlp = ytdlp.YtDlp(Path(data) / "yt-dlp", Path(uv)) if data and uv else None
         self._jobs = {name: queue.Queue() for name in sorted({*_JOBS.values()})}
@@ -716,6 +719,17 @@ class App:
             self.session.hide(take)
         self._hold("Take deleted", Gone(back, settle))
         self._refresh()
+
+    def _share_take(self, title: str, file: str) -> None:
+        takes = self.songs.songs().get(title, [])
+        number, path = next(((i, path) for i, path in enumerate(takes, 1) if path.name == file), (0, None))
+        if path is None:
+            self.say("error", text="That take isn't there anymore.")
+            return self._jobs["window"].put(("refresh", {}))
+        self._shared = self._shared or Path(tempfile.mkdtemp(prefix="zong-"))
+        folder = Path(tempfile.mkdtemp(dir=self._shared))  # one shared before may still be being sent
+        name = f"{title} (take {number})"
+        self.say("share", file=file, path=str(audio.to_share(path, folder / lib.folder_name(name), name)))
 
     def _discard(self, take: str) -> None:
         """A take of this session that isn't filed. If it's being, that goes on while it can be undone. One you already had is only left where it is."""
@@ -1326,8 +1340,9 @@ class App:
             self._settle()
         except OSError as e:  # the Trash refused it: it's still there
             print(f"zong: {e}", file=sys.stderr)
-        if self._scratch:
-            shutil.rmtree(self._scratch, ignore_errors=True)
+        for folder in (self._scratch, self._shared):
+            if folder:
+                shutil.rmtree(folder, ignore_errors=True)
 
 
 def main() -> None:

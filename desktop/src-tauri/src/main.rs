@@ -16,8 +16,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
+use objc2::AnyThread;
+use objc2_app_kit::{NSSharingServicePicker, NSView};
+use objc2_foundation::{NSArray, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL};
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 
 mod install;
 use install::{Installation, Working};
@@ -240,6 +243,49 @@ fn open_licenses(app: AppHandle) -> Result<(), String> {
     open(resources.join("licenses.txt"))
 }
 
+/// Shows a file in Finder.
+#[tauri::command]
+fn reveal(path: PathBuf) -> Result<(), String> {
+    Command::new("open")
+        .arg("-R")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Opens macOS's own menu to share a file with (AirDrop, Messages, Mail…), under what was clicked: `at` is where that is on
+/// the page (its left, top, width and height).
+#[tauri::command]
+fn share(window: WebviewWindow, path: String, at: [f64; 4]) -> Result<(), String> {
+    window
+        .with_webview(move |page| {
+            // SAFETY: on macOS it's a WKWebView, which is an NSView, and it's there for as long as this runs.
+            let view: &NSView = unsafe { &*page.inner().cast() };
+            share_from(view, &path, at);
+        })
+        .map_err(|e| e.to_string())
+}
+
+fn share_from(view: &NSView, path: &str, [left, top, width, height]: [f64; 4]) {
+    // The page counts from the top, as a view only does if it's flipped.
+    let (y, under) = if view.isFlipped() {
+        (top, NSRectEdge::MaxY)
+    } else {
+        (view.bounds().size.height - top - height, NSRectEdge::MinY)
+    };
+    let button = NSRect::new(NSPoint::new(left, y), NSSize::new(width, height));
+    let files = NSArray::from_retained_slice(&[NSURL::fileURLWithPath(&NSString::from_str(path))]);
+    // SAFETY: URLs are among what it shares.
+    let menu = unsafe {
+        NSSharingServicePicker::initWithItems(
+            NSSharingServicePicker::alloc(),
+            files.cast_unchecked(),
+        )
+    };
+    menu.showRelativeToRect_ofView_preferredEdge(button, view, under);
+}
+
 fn tell(stdin: &mut ChildStdin, asked: &Value) -> Result<(), String> {
     writeln!(stdin, "{asked}").map_err(|e| e.to_string())
 }
@@ -257,7 +303,9 @@ fn main() {
             pick,
             open_release,
             open_licenses,
-            open_genius
+            open_genius,
+            reveal,
+            share
         ])
         .build(tauri::generate_context!())
         .expect("Zong couldn't open its window")

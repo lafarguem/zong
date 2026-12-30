@@ -2,6 +2,12 @@
 
 What each version brings, to you. `packaging/release.sh` puts a version's part on its release page, and won't release one that has none.
 
+## 0.34.0
+
+- **Share a take,** on the Mac and the phone: from the take, to any app, as a file that plays anywhere. It doesn't say how the take rated, or what
+  was heard in it.
+- **Show a take in Finder,** on the Mac.
+
 ## 0.33.0
 
 - **Lyrics come from LRCLIB,** a free and open library, and no longer from Genius. It says when each line is sung, so repeated lines are shown at

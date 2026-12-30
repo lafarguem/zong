@@ -2,6 +2,7 @@ package io.github.lafarguem.zong.sound
 
 import android.media.AudioFormat
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
@@ -17,6 +18,7 @@ import java.nio.channels.FileChannel
 private const val HEAD = 44  // of a WAV, in bytes
 const val KEPT_RATE = 48_000  // of what's kept of songs' originals: the only one Opus is recorded at
 private const val KEPT_BITS = 96_000  // a second
+private const val SHARED_BITS = 128_000  // a second, for each side
 
 /** A recording, decoded: its samples stay in a file, not in memory. */
 class Decoded(val rate: Int, val channels: Int, val wav: File, private val samples: ShortBuffer) {
@@ -108,12 +110,26 @@ fun decode(file: File, wav: File) {
 }
 
 /** Makes a small file (Opus) of a WAV of one side, at KEPT_RATE. Waits. */
-fun encode(wav: File, to: File) {
+fun encode(wav: File, to: File) =
+    encode(wav, to, MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, KEPT_RATE, 1).apply { setInteger(MediaFormat.KEY_BIT_RATE, KEPT_BITS) }, MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG)
+
+/** Makes an m4a (AAC) of a WAV: any app plays it. Waits. */
+fun compress(wav: File, to: File) {
+    val (rate, sides) = opened(wav).run { rate to channels }
+    encode(wav, to, MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, sides).apply {
+        setInteger(MediaFormat.KEY_BIT_RATE, SHARED_BITS * sides)
+        setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+    }, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+}
+
+private fun encode(wav: File, to: File, format: MediaFormat, container: Int) {
+    val frame = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) * Short.SIZE_BYTES
+    val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
     val sound = (samples(wav).position(HEAD) as ByteBuffer).slice()
-    val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
-    val muxer = MediaMuxer(to.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG)
+    val codec = MediaCodec.createEncoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+    val muxer = MediaMuxer(to.path, container)
     try {
-        codec.configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, KEPT_RATE, 1).apply { setInteger(MediaFormat.KEY_BIT_RATE, KEPT_BITS) }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
         val info = MediaCodec.BufferInfo()
         var (track, given) = -1 to false
@@ -122,11 +138,11 @@ fun encode(wav: File, to: File) {
                 val index = codec.dequeueInputBuffer(0)
                 if (index < 0) break
                 val room = codec.getInputBuffer(index)!!
-                val (at, size) = sound.position() to minOf(room.remaining() and 1.inv(), sound.remaining())
+                val (at, size) = sound.position() to minOf(room.remaining() / frame * frame, sound.remaining())
                 room.put(sound.slice(at, size))
                 sound.position(at + size)
                 given = !sound.hasRemaining()
-                codec.queueInputBuffer(index, 0, size, at / 2 * 1_000_000L / KEPT_RATE, if (given) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                codec.queueInputBuffer(index, 0, size, at / frame * 1_000_000L / rate, if (given) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
             }
             val index = codec.dequeueOutputBuffer(info, 5_000)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { track = muxer.addTrack(codec.outputFormat); muxer.start() }

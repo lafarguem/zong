@@ -9,6 +9,9 @@ license = "MIT"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSSharingService", "NSView"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSString", "NSURL"] }
 rfd = { version = "0.18", default-features = false }
 serde_json = "1"
 tauri = { version = "2", features = ["protocol-asset"] }

@@ -24,5 +24,9 @@
         <service android:name=".sound.RecordingService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".sound.PlayingService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <service android:name=".library.SortingService" android:exported="false" android:foregroundServiceType="mediaProcessing" />
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.shared"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared" />
+        </provider>
     </application>
 </manifest>
