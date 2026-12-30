@@ -47,7 +47,7 @@ def follow(recording: Path, language: str | None, listener: Listener) -> tuple[m
         with listener.step("Transcribing the lyrics…"), hearing.step(hearing.hearing) as part:
             lines = transcribe.transcribe(stems.vocals_16k(), language, part)
         with listener.step("Following the melody…"), hearing.step(hearing.measuring):
-            track = rating.pitch_track(stems)
+            track = rating.sung_aloud(rating.pitch_track(stems), stems)
             sung = melody.extract(stems, lines, track)
     if len(sung.words) < MIN_WORDS:
         raise TooFewWords(len(sung.words))
@@ -81,9 +81,9 @@ def find_lyrics(songs: Library, song: str, token: str | None) -> zong_core.Sheet
             artist = found[0].artist if found and zong_core.same_title(found[0].title, song) else None
         except genius.GeniusError:
             pass  # it's looked for by its title alone
-    sheet = _likeliest(original, song, lrclib.of(song, artist))
-    if sheet is None and artist:  # maybe written another way there
-        sheet = _likeliest(original, song, lrclib.of(song, None))
+    sheet = _likeliest(original, song, artist, lrclib.of(song, artist))
+    if sheet is None and artist:  # maybe written another way there, or called something else
+        sheet = _likeliest(original, song, artist, lrclib.near(song, artist))
     return sheet
 
 
@@ -100,11 +100,11 @@ def write_lyrics(songs: Library, song: str, token: str | None, listener: Listene
     keep_lyrics(songs, song, sheet, listener)
 
 
-def _likeliest(original: lib.Original, song: str, sheets: list[zong_core.Sheet]) -> zong_core.Sheet | None:
+def _likeliest(original: lib.Original, song: str, artist: str | None, sheets: list[zong_core.Sheet]) -> zong_core.Sheet | None:
     from zong import along
 
     seconds = len(original.contour or []) * along.CONTOUR_HOP
-    best = zong_core.best_sheet(sheets, song, original.melody.heard(), seconds)
+    best = zong_core.best_sheet(sheets, song, artist, original.melody.heard(), seconds)
     return None if best is None else sheets[best]
 
 

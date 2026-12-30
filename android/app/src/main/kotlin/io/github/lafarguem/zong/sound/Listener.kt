@@ -66,6 +66,7 @@ class Listener(private val models: Models, private val quiet: suspend () -> Unit
                 }
             }
             read(sound, pictures, course, progress)
+            if (more != null) sound.hush()  // an original: what plays its melody while nobody sings isn't its singer
             quiet()
             val going = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
             val said = course.step(hearing, progress, { going.getFloat(4) }) { lyrics(sound.voice(), going) }

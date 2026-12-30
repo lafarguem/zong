@@ -89,6 +89,13 @@ def take(voice, guitar):
     return Stems(mix=voice + guitar, vocals=voice, accompaniment=guitar, rate=SR)
 
 
+def test_an_instrument_playing_while_the_voice_is_silent_isnt_sung():
+    track = sung([0, 200, 400, 500])  # each for 0.5 s, then 0.1 s of silence
+    loud = np.repeat([0.3, 0.0005, 0.05, 0.3], int(0.6 * SR)).astype(np.float32)  # soft, the third is still sung
+    kept = rating.sung_aloud(track, take(loud, loud))
+    assert [bool(kept.voiced[at]) for at in (25, 85, 145, 205)] == [True, False, True, True] and track.voiced[85]
+
+
 @pytest.fixture(scope="module")
 def measured():
     """Pitch and timing measured on synthetic takes (voice and guitar already apart)."""

@@ -117,7 +117,7 @@ class Original private constructor(private val title: String, private val folder
     // Its lyrics, as the Mac keeps them (library.py)
 
     /** The likeliest to be this recording's. Null if none are. */
-    fun likeliest(sheets: List<Sheet>): Sheet? = bestSheet(sheets, title, heard!!, pitch.size * HOP)?.let { sheets[it.toInt()] }
+    fun likeliest(sheets: List<Sheet>, artist: String?): Sheet? = bestSheet(sheets, title, artist, heard!!, pitch.size * HOP)?.let { sheets[it.toInt()] }
 
     /** Has its lyrics be those (null: there are none), or those kept from before: they're only shown if they're what's sung. Whether they are. */
     fun write(sheet: Sheet?) = time(

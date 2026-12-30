@@ -32,6 +32,7 @@ import io.github.lafarguem.zong.library.Song
 import io.github.lafarguem.zong.library.Stage
 import io.github.lafarguem.zong.library.Video
 import io.github.lafarguem.zong.library.lyricsFor
+import io.github.lafarguem.zong.library.lyricsNear
 import io.github.lafarguem.zong.library.lyricsOf
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -168,7 +169,7 @@ private class Written(val whose: String?, val sung: Boolean, val text: String)
             found = withContext(Dispatchers.IO) {
                 if (asked.isNotEmpty()) return@withContext lyricsFor(asked)
                 val artist = app.songs.artist(song)
-                lyricsOf(song, artist).ifEmpty { if (artist == null) emptyList() else lyricsOf(song, null) }
+                lyricsOf(song, artist).ifEmpty { if (artist == null) emptyList() else lyricsNear(song, artist) }
             }
         } catch (_: IOException) { failed = true } catch (_: JSONException) { failed = true }
     }

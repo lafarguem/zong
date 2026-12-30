@@ -272,14 +272,18 @@ not the recording. Nothing is recorded.
   `--no-tab` goes back to the melody heard. The tab goes with the original: set another recording,
   and give the tab again. Repeats and alternate endings are followed; a Guitar Pro file with alternate endings or
   jumps (D.S., coda) isn't read.
+- Where the voice, once separated, is silent (25 dB under how loud it gets), no melody is kept: an instrument playing it was taken for the singer,
+  for up to 25 s of a song. An original set before Zong did this has to be set again.
 - The words under the picture are the song's lyrics as LRCLIB writes them: each word shown when the same word was heard in the
   recording, so what Whisper misheard reads right. They're fetched when you set the original, by the song's title and artist: of those
-  found, the ones with the most of the words heard. `zong original harbor` says where they're from. In the apps, the original's page
+  found, the ones with the most of the words heard, its artist's before a cover's, even under another title ("Les Champs-Élysées" for
+  "Aux Champs-Élysées"). `zong original harbor` says where they're from. In the apps, the original's page
   lets you pick others or correct them. A line misheard all through is shown when the words heard in its place were sung.
   Most of LRCLIB's lyrics say when each line starts, in a recording that may be another version: Zong finds how much sooner or later
   yours is, all through the song, then looks for each line's words around then. A line sung several times is so told from the others, and one nothing was heard of
   (a "woah", a backing voice) is shown when it's said to start. On 10 songs, 335 of 336 lines were timed this way, 315 by the words
-  alone, which also put some repeated lines up to a minute off. Without lyrics (LRCLIB
+  alone, which also put some repeated lines up to a minute off. If too many of the words heard are left out that way, the times are a cover's, say, and
+  aren't used. Without lyrics (LRCLIB
   out of reach, or none that are sung in the recording), the words heard in the recording are shown. Lyrics got from Genius by earlier versions are kept until you replace them.
   A tab from Songsterr writes the words under the voice's notes (a Guitar Pro file doesn't): the lyrics' words are
   then shown when their note comes, as that's where its block is, and syllable by syllable where the tab splits
