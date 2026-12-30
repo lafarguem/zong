@@ -73,8 +73,54 @@ function whichTake(takes, take) {
 
 function showOpening({ title, takes, rating }) {
   if (kind !== "all") rating = null;  // the list says how the latest rated, of either kind
-  library.replaceChildren(backTo("All songs", backToSongs), headed(title, takes && measure === "overall" ? rating : null), ...(takes && measure === "overall" && typeof rating === "number" ? [make("p", "\u00a0", "dim which")] : []), make("p", "", "dim"), ...(takes > 1 ? bones(1, "chart-bone") : []), ...bones(Math.min(takes, 8), "take-bone"));
+  library.replaceChildren(overSong(), headed(title, takes && measure === "overall" ? rating : null), ...(takes && measure === "overall" && typeof rating === "number" ? [make("p", "\u00a0", "dim which")] : []), make("p", "", "dim"), ...(takes > 1 ? bones(1, "chart-bone") : []), ...bones(Math.min(takes, 8), "take-bone"));
 }
+
+/** At the top of a song: back to the others, and what changes its name, once it's there. */
+function overSong(song) {
+  const row = make("div", undefined, "row over");
+  row.append(backTo("All songs", backToSongs), ...(song ? [button("Edit…", () => editSong(song))] : []));
+  return row;
+}
+
+/** Whether two names are a song's, as Python tells (library.alike()). */
+const sameName = (one, other) => one.normalize("NFC").toLowerCase() === other.normalize("NFC").toLowerCase();
+
+/** A song's name, and who sings the original. */
+function editSong({ title, artist }) {
+  const form = make("form"), name = make("input"), singer = make("input");
+  const labelled = (text, input, field = input) => { const label = make("label", undefined, "named"); label.append(make("span", text, "dim"), field); return label; };
+  Object.assign(name, { value: title, autofocus: true, required: true, maxLength: 200 });
+  Object.assign(singer, { value: artist || "", maxLength: 200 });
+  form.append(labelled("Song", name, suggesting(name, (picked) => { name.value = picked.title; singer.value = picked.artist; form.querySelector(".main").focus(); })),
+    labelled("Original artist", singer), make("button", "Save", "main"));
+  const dialog = openDialog("Edit song", form);
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const [now, by] = [name.value.trim(), singer.value.trim()], same = songs?.find((song) => song.title !== title && sameName(song.title, now));
+    if (!now) return;
+    if (same) return refuse(`You already have “${same.title}”.`);
+    dialog.close();
+    if (now !== title || by !== (artist || "")) send("edit-song", { title, name: now, artist: by });
+  };
+}
+
+const renamed = new Map();  // what a song was called -> what it is now
+/** What a song is called now: the same, if there's one of that name again. */
+function called(title) {
+  while (renamed.has(title) && !songs?.some((song) => song.title === title)) title = renamed.get(title);
+  return title;
+}
+
+heard.renamed = ({ title, name }) => {  // here, or on the phone
+  if (aloud && (aloud.title === title || aloud.song === title)) silence();  // its recording isn't where it was
+  renamed.delete(name);
+  renamed.set(title, name);
+  for (const known of [about, looked, sheets]) if (known.has(title)) { known.set(name, { ...known.get(title), title: name }); known.delete(title); }
+  songs = songs?.map((song) => (song.title === title ? { ...song, title: name } : song));
+  if (wanted === title) wanted = name;
+  if (opened?.title === title) opened = { ...opened, title: name };  // and it's told again, whole
+};
 
 function backToSongs() {
   wanted = opened = null;
@@ -204,7 +250,7 @@ function showSong() {
   const { title, takes, lines: sung, original, unrated } = opened;
   const latest = ofKind(takes).at(-1);
   const left = make("p", unrated ? `${count(unrated, "take")} ${unrated === 1 ? "isn't" : "aren't"} rated yet.` : "", "dim doing");
-  const parts = [backTo("All songs", backToSongs), headed(title, latest?.[measure]), ...(latest ? [make("p", whichTake(takes, latest), "dim which")] : []), left];
+  const parts = [overSong(opened), headed(title, latest?.[measure]), ...(latest ? [make("p", whichTake(takes, latest), "dim which")] : []), left];
   if (takes.length) {
     const row = make("div", undefined, "row");
     row.append(segments("Show", MEASURES, measure, (key) => repicked(() => { measure = key; })));

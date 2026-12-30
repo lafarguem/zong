@@ -470,9 +470,14 @@ on the phone is gone for good. Removing a song or unpairing the phone can't be u
 
 On both the Mac and the phone, a take you play stays in a bar at the bottom while you look at something else in Zong, playing or paused: click it to
 go back to the take, or its × to stop it. Recording stops it too. On the phone, that bar is the
-take's drawer, closed: drag it up to open it. Another take's drawer, opened meanwhile, comes over it, as over the red bar of a take being recorded.
+take's drawer, closed: drag it up to open it. Whatever else is opened meanwhile rests on it, as on the red bar of a take being recorded.
 
-While takes are sorted or an original is set, by the phone or by your Mac for it, a notification on the phone says how far it is, even with Zong closed.
+A song's name and who sings the original can be changed on its page: **Edit…** on the Mac, the pencil on the phone. Each follows the other the next time they're
+together, takes, recordings and original included. The artist you say comes before the one Genius finds. Two songs can't have the same name, and a song can't be renamed while its original
+is being set.
+
+While takes are sorted or an original is set, by the phone or by your Mac for it, and while the models are downloaded, a notification on the phone says how far it is, even
+with Zong closed. Android asks whether Zong may show it the first time there's one; if it was refused, Zong's Settings say so and open Android's.
 
 ## The command line
 
@@ -640,7 +645,8 @@ its own (`zong add memo.m4a`) is always filed.
 
 Each take carries its own transcript, rating and melody in its tags, so you can reorganize in Finder. Move
 a misfiled take into the right folder, or rename a folder to rename the song (its original goes with
-it), and Zong follows. Raw recordings wait in the hidden `.incoming/` folder until they're filed, so a
+it), and Zong follows. The phone only recognizes a song by its new name if it's renamed in Zong, which notes it in the hidden `.renamed.json`: one
+renamed in Finder is another song to it, and its recordings are got again. Raw recordings wait in the hidden `.incoming/` folder until they're filed, so a
 crash never loses a take: `zong songs` tells you when some are waiting, and `zong add` files them
 (then removes the raw copies).
 

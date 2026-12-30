@@ -45,6 +45,7 @@ fun Places.aside(played: Played?) = played != null && !shows(played)
 
 /** Opens the take replayed again. */
 fun Places.open(played: Replaying) {
+    shut()
     val one = played.take ?: return played.close()
     take = null
     singing = false

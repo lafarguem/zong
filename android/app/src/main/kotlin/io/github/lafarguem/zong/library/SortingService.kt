@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 
-/** Keeps the app going while takes are sorted and originals are set, here or by the Mac, with the phone locked or in another app, and says how it goes in a
+/** Keeps the app going while takes are sorted and originals are set, here or by the Mac, and while what that takes is downloaded, with the phone locked or in another app, and says how it goes in a
  * notification. It ends by itself once there's nothing left to do. */
 class SortingService : Lasting("sorting", 2) {
     private val scope = MainScope()
@@ -40,13 +40,14 @@ class SortingService : Lasting("sorting", 2) {
     /** Null once there's nothing left to do. */
     private fun told(): Told? {
         val (sorting, sending) = app.sorter.busy to app.sync.busy
-        if (!sorting && !sending) return null
+        if (!sorting && !sending) return if (app.models.pitch.going) Told("Downloading pitch tracking", null, (app.models.pitch.got * 100).toInt()) else null
         val take = app.takes.all.find { it.state == State.Filing && (if (it.macId == null) sorting else sending) }
         if (take == null && sorting) {
             if (!app.models.ready) return Told("Downloading the models", null, (app.models.got * 100).toInt())
             app.originals.coming.find { it.stage == Stage.Getting || it.stage == Stage.Listening }?.let {
                 return Told(it.title, if (it.stage == Stage.Getting) "Downloading the original" else "Listening to the original", (app.originals.progress(it) * 100).toInt())
             }
+            app.preparer.next()?.let { if (app.takes.all.none { take -> take.state == State.Kept }) return Told(it.title, "Setting the original", null) }  // it's about to be
         }
         val waiting = app.takes.all.filter { it.state == State.Kept || it.state == State.Waiting && sending }
         val first = take ?: waiting.lastOrNull()

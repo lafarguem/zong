@@ -796,3 +796,24 @@ def test_the_app_has_a_take_that_couldnt_be_filed_filed_again(server, tone, monk
 @pytest.mark.parametrize("path", ["/takes", "/takes/sent?as=a", "/sing/songs", "/replay", "/settings", "/library", "/open", "/tune", "/other"])
 def test_nothing_is_answered_without_the_key(server, path):
     assert request(server, "GET", path)[0] == 403 and request(server, "GET", f"{path}?key={server.secret}")[0] == 403
+
+
+def test_the_app_renames_a_song_and_follows_those_renamed_here(server, tmp_path):
+    key = {"X-Zong-Key": server.secret}
+    edit = lambda **asked: request(server, "POST", "/library/edit", json.dumps(asked), key | {"Content-Type": "application/json"})[0]
+    add_take(server.songs, recording(tmp_path, "x.wav"), "Harbour Lite", 0, 20, datetime(2026, 9, 1), ["la"])
+    server.songs.add_song("Gravel Road")
+    assert request(server, "POST", "/library/edit", "{}")[0] == 403
+    assert edit(title="Harbour Lite") == 400 and edit(id="a", title="Nothing", name="Else", artist="") == 404
+    assert edit(id="a", title="Harbour Lite", name="Gravel Road", artist="") == 409
+    assert edit(id="a", title="Harbour Lite", name="Harbor Lights", artist="The Tide") == 200
+    assert list(server.songs.songs()) == ["Gravel Road", "Harbor Lights"] and server.songs.artist("Harbor Lights") == "The Tide"
+    server.songs.edit_song("Gravel Road", "Dust Road")
+    server.running.marks = config.Config().marks
+    told = json.loads(request(server, "GET", "/library/renamed", headers=key)[1])["renamed"]
+    assert [(one["from"], one["to"]) for one in told] == [("Harbour Lite", "Harbor Lights"), ("Gravel Road", "Dust Road")] and told[0]["id"] == "a"
+
+    def busy(*asked):
+        raise phone.Busy("later")
+    server.running.edit = busy
+    assert edit(id="b", title="Dust Road", name="Else", artist="") == 503

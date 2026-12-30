@@ -51,7 +51,7 @@ import uniffi.zong_core.outline
 import java.io.File
 
 /** A take, in a drawer. While it's the one played, all of it that's left when it's closed is its strip, over the icons, until that's closed too: they're one
- * thing. Another take's drawer comes over it, as over the one being recorded. */
+ * thing. Another take's drawer rests on it, as on the one being recorded. */
 @Composable fun TakeDrawer(app: Zong, places: Places, shown: Shown, below: Dp) {
     val filed = (shown as? Shown.Filed)?.let { (song, file) -> app.songs[song]?.takes?.find { it.file == file } }
     val here = (shown as? Shown.Here)?.let { app.takes.shown.find { take -> take.id == it.id } }
@@ -76,7 +76,12 @@ import java.io.File
         if (places.take == shown) places.take = now
     }
     val there = filed != null || here != null || moved != null
-    val open = { if (there) places.take = shown else listening.close() }  // it's been deleted
+    val open = {
+        if (there) {
+            places.shut()  // whatever was over its strip
+            places.take = shown
+        } else listening.close()  // it's been deleted
+    }
     Drawer(below, there && places.take == shown, { if (places.take == shown) places.take = null }, strip = if (played) { { MiniPlayer(listening, onOpen = open) } } else null, onOpened = open, foot = {
         key(shown) {
             Listening(app, listening, (shown as? Shown.Here)?.let { app.takes[it.id] }?.let(app.takes::file), Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 14.dp))

@@ -40,7 +40,8 @@ interface May {
     fun listening(then: () -> Unit)
     fun recording(then: () -> Unit)
     fun seeing(then: () -> Unit)
-    fun telling()  // in notifications, how what it's doing goes: nothing waits for that
+    val tells: Boolean  // in notifications, how what it's doing goes
+    fun notifications()  // opens the settings for that
 }
 
 @Composable fun RecordPage(app: Zong, may: May, places: Places) = Column(Modifier.fillMaxSize()) {

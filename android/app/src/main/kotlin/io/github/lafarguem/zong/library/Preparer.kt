@@ -50,6 +50,9 @@ class Preparer(private val app: Application, private val originals: Originals, p
     enum class Part(val there: String) { Tab("Songsterr"), Lyrics("LRCLIB") }
     data class Said(val what: String, val busy: Boolean)
 
+    /** Whether something is being done to its original: it can't be another song's meanwhile. */
+    fun busy(title: String) = originals.coming(title)?.stage.let { it == Stage.Getting || it == Stage.Listening } || Part.entries.any { said[title to it]?.busy == true }
+
     fun next() = originals.coming.find { it.stage == Stage.Waiting }
 
     /** Has a recording picked on this phone set as a song's original. */

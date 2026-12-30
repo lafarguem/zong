@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -89,14 +90,33 @@ enum class Within { Code, Licenses }
     var unpairing by mutableStateOf(false)  // it's asked whether to
     var take by mutableStateOf<Shown?>(null)
     var original by mutableStateOf<Adding?>(null)
+    var editing by mutableStateOf<String?>(null)  // the song whose name is, in a drawer
 
     var dot = Rect.Zero  // where the red one of the Record page is, on the screen
 
     private val first = mutableMapOf<Shown, Shown>()
 
+    /** No drawer is open any more. */
+    fun shut() {
+        take = null
+        original = null
+        editing = null
+        sound = false
+        adjusting = null
+        unpairing = false
+    }
+
     /** Filed, a take is another one to show, but it's still the same: so is its drawer. */
     fun became(one: Shown, now: Shown) { first[now] = same(one) }
     fun same(one: Shown) = first[one] ?: one
+
+    /** A song is called `name` from now on: what's open of it stays. */
+    fun renamed(title: String, name: String) {
+        if (song == title) song = name
+        if (replaying?.song == title) replaying = null
+        (take as? Shown.Filed)?.let { if (it.song == title) take = Shown.Filed(name, it.file) }
+        if (original?.title == title) original = Adding(name)
+    }
 }
 
 val ICONS = 64.dp  // how tall the row of icons is
@@ -107,6 +127,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
 
 @Composable fun Shell(app: Zong, may: May) {
     val places = remember { Places() }
+    SideEffect { app.following = places::renamed }
     val open = remember { Animatable(0f) }  // the red screen: from 0, a strip, to 1, all of the screen
     val grown = remember { Animatable(0f) }  // …and out of the Record page's dot: from 0 to 1
     var last by remember { mutableStateOf<Recording?>(null) }  // the one it shows, until it's back in there
@@ -117,7 +138,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
 
     LaunchedEffect(recording) {
         if (full) {
-            places.take = null
+            places.shut()
             last = recording
             open.snapTo(1f)
             repeat(3) { withFrameNanos {} }  // the screen is made and the microphone opened meanwhile: it would stutter
@@ -138,6 +159,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
     }
 
     fun showRecording() {
+        places.shut()
         if (full) scope.launch { open.animateTo(1f, quick()) } else {
             places.tab = Tab.Library
             places.replaying = null
@@ -155,12 +177,8 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
     }
 
     fun go(tab: Tab) {
-        places.take = null
-        places.original = null
-        places.sound = false
+        places.shut()
         places.within = null
-        places.adjusting = null
-        places.unpairing = false
         when {
             tab == Tab.Record && full -> scope.launch { open.animateTo(1f, quick()) }
             tab == places.tab && tab == Tab.Library -> if (places.replaying != null) places.replaying = null else if (places.singing) places.singing = false else places.song = null
@@ -171,6 +189,7 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
     val played = app.background.played
     val aside = places.aside(played)
     val covered by remember(full) { derivedStateOf { full && open.value >= 0.5f } }  // by the red screen
+    LaunchedEffect(covered) { if (covered) places.shut() }  // it may have been dragged up under a drawer
     val mini by animateDpAsState(if (aside) STRIP else 0.dp, quick(), label = "mini")
 
     Box(Modifier.fillMaxSize().background(colors.bg)) {
@@ -186,23 +205,31 @@ fun <T> quick() = spring<T>(Spring.DampingRatioNoBouncy, 700f)
         BackHandler(places.tab != Tab.Record && !(places.tab == Tab.Library && (places.song != null || places.replaying != null)) && !(places.tab == Tab.Settings && places.within != null)) {
             if (recording != null && places.tab == Tab.Library) showRecording() else places.tab = Tab.Record
         }
-        // What goes on is right over the icons, and a drawer comes over it: there's only one thing there at a time.
+        // What goes on is right over the icons, whatever's open: a drawer rests on it, and dims the page behind it, not it.
         val below = under + ICONS
-        (recording ?: last)?.let { Red(it, open, { if (app.singing.recording) 1f else grown.value }, { places.dot }, full, below, app.microphone, onOpen = ::showRecording, onShrink = ::shrink, onShrinking = { if (places.tab == Tab.Record) places.tab = Tab.Library }, onStop = app.singing::finish) }
+        val bar = if (recording != null) !covered else aside
+        val lifted by animateDpAsState(if (bar) STRIP else 0.dp, quick(), label = "lifted")
+        val above = below + lifted
+        places.original?.let { OriginalDrawer(app, places, it, above) }
+        places.editing?.let { EditDrawer(app, places, it, above) }
+        if (places.sound) SoundDrawer(app, places, above)
+        places.adjusting?.let { AdjustingDrawer(app, places, it, above) }
+        val aloud = (played as? Hearing)?.key as? Shown
+        for (take in listOfNotNull(aloud, places.take).distinctBy(places::same).sortedBy { it == aloud }) key(places.same(take)) {  // the one played is a bar under the other
+            val lift by animateDpAsState(if (take != aloud && bar) STRIP else 0.dp, quick(), label = "lift")
+            TakeDrawer(app, places, take, below + lift)
+        }
         if (aside && played is Replaying) MiniPlayer(played, Modifier.align(Alignment.BottomCenter).padding(bottom = below).offset { IntOffset(0, (STRIP - mini).roundToPx()) }
             .draggable(rememberDraggableState {}, Orientation.Vertical, onDragStopped = { speed -> if (speed < 0) places.open(played) })) { places.open(played) }
-        places.original?.let { OriginalDrawer(app, may, places, it, below) }
-        if (places.sound) SoundDrawer(app, places, below)
-        places.adjusting?.let { AdjustingDrawer(app, places, it, below) }
-        for (take in listOfNotNull((played as? Hearing)?.key as? Shown, places.take).distinctBy(places::same)) key(places.same(take)) { TakeDrawer(app, places, take, below) }
-        if (places.unpairing) Notice("Unpair your Mac?", "Its songs and recordings go from this phone. They stay on your Mac, and the takes it hasn't sorted yet stay here.", below, "Unpair", app::unpair, asks = true) { places.unpairing = false }
-        app.recorder.failed?.let { Notice("The take couldn't be recorded", it, below) { app.recorder.failed = null } }
-        app.adder.said?.let { (what, why) -> Notice(what, why, below) { app.adder.said = null } }
+        (recording ?: last)?.let { Red(it, open, { if (app.singing.recording) 1f else grown.value }, { places.dot }, full, below, app.microphone, onOpen = ::showRecording, onShrink = ::shrink, onShrinking = { if (places.tab == Tab.Record) places.tab = Tab.Library }, onStop = app.singing::finish) }
+        if (places.unpairing) Notice("Unpair your Mac?", "Its songs and recordings go from this phone. They stay on your Mac, and the takes it hasn't sorted yet stay here.", above, "Unpair", app::unpair, asks = true) { places.unpairing = false }
+        app.recorder.failed?.let { Notice("The take couldn't be recorded", it, above) { app.recorder.failed = null } }
+        app.adder.said?.let { (what, why) -> Notice(what, why, above) { app.adder.said = null } }
         may.refused?.let {
             val (title, why) = if (it == Manifest.permission.CAMERA) "Zong can't use the camera" to "It needs it to scan the code on your Mac." else "Zong can't hear you" to "It needs the microphone to record you, to tune and to follow you as you sing."
-            Notice(title, "$why You can allow it in Android's settings.", below, "Open settings", may::settings) { may.refused = null }
+            Notice(title, "$why You can allow it in Android's settings.", above, "Open settings", may::settings) { may.refused = null }
         }
-        if (!covered) Undoing(app.undo, Modifier.align(Alignment.BottomCenter).padding(bottom = below + 12.dp + if (recording != null) STRIP else mini))
+        if (!covered) Undoing(app.undo, Modifier.align(Alignment.BottomCenter).padding(bottom = above + 12.dp))
         Row(Modifier.align(Alignment.BottomCenter).offset { IntOffset(0, ((under + ICONS).toPx() * (open.value * grown.value * 5).coerceAtMost(1f)).toInt()) }
             .fillMaxWidth().height(under + ICONS).shadeAbove(colors.shade).background(colors.front).mark(places.tab, recording != null).padding(bottom = under), Arrangement.SpaceEvenly) {
             for (tab in Tab.entries) {

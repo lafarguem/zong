@@ -28,6 +28,7 @@ It's told {"do": …}:
   remove-tab  (title)
   phone  (on)              put up the page to record from your phone, or not any more; without `on`, as it was left
   add-song (title, artist)         a song to learn before any take of it: "added-song" comes back, with its title
+  edit-song (title, name, artist)  give it another name, and say who sings it ("" if that's not known): "renamed" comes back
   remove-song (title)              one with no takes
   delete-take (title, file)        to the Trash; without `title`, one of the unsorted
   microphones / microphone (name)  to pick the one to record with: "microphones" says which there are
@@ -44,7 +45,8 @@ It says {"event": …}:
   takes  (takes)                   those of this session (phone.Session; also "short": keep or discard it?)
   waiting  (count)                 takes recorded before, not filed
   step  (doing)                    what's going on, null when it's done
-  songs  (songs) / song  (title, takes, lines, original, unrated): see shelf.py; again as takes get rated
+  renamed  (title, name)           the song of that title is called `name` from now on: on the phone too, if it was from there
+  songs  (songs) / song  (title, artist, takes, lines, original, unrated): see shelf.py; again as takes get rated
   server  (url, key)               where Sing, Replay and Tune ask for what they show, and play and send (phone.py)
   videos  (title, artist, videos)  what YouTube has for it
   names  (typed, songs)            for a song's name being typed: titles and artists
@@ -80,6 +82,7 @@ import traceback
 import urllib.request
 from collections import Counter
 from collections.abc import Callable
+from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime
@@ -134,7 +137,7 @@ def _suggested_microphone() -> str | None:
 _JOBS = {"songs": "window", "song": "window", "serve": "serve", "prepare": "window", "compare": "ahead", "settings": "window", "save": "window",
          "microphones": "sound", "microphone": "sound",
          "phone": "window",
-         "add-song": "window", "remove-song": "window", "delete-take": "window", "discard": "window", "remove-original": "window", "remove-tab": "window", "undo": "window", "settle": "window", "drop-original": "window",
+         "add-song": "window", "edit-song": "window", "edit-sent": "window", "remove-song": "window", "delete-take": "window", "discard": "window", "remove-original": "window", "remove-tab": "window", "undo": "window", "settle": "window", "drop-original": "window",
          "search": "online", "original": "online", "add": "files", "keep-original": "models", "tab": "models", "wait-tab": "window", "stop-waiting": "window",
          "names": "lookup", "lyrics": "lookup", "best-lyrics": "lookup", "set-lyrics": "window", "edit-lyrics": "window"}
 UNDO_FOR = 7.0  # seconds what's deleted can be brought back
@@ -211,6 +214,10 @@ class Session(phone.Session):
 
     def remove(self, take: str) -> None:
         super().remove(take)
+        self.show()
+
+    def renamed(self, song: str, name: str, before: Path, now: Path) -> None:
+        super().renamed(song, name, before, now)
         self.show()
 
     def show(self) -> None:
@@ -615,6 +622,39 @@ class App:
         except (ValueError, OSError) as e:
             self.say("added-song", why=str(e))
 
+    def _edit_song(self, title: str, name: str, artist: str) -> None:
+        try:
+            self._edit(title, name, artist)
+        except (phone.Busy, ValueError, OSError) as e:
+            self.say("error", text=str(e))
+        self._refresh()
+
+    def _edit_sent(self, done: Future, asked: tuple) -> None:
+        """The same, asked by the phone app, whose request waits for it."""
+        try:
+            done.set_result(self._edit(*asked))
+        except Exception as e:
+            done.set_exception(e)
+        self._refresh()
+
+    def _edit(self, title: str, name: str, artist: str, change: str | None = None) -> None:
+        self._settle()  # what was put aside goes back to its folder
+        if title in self._referring:
+            raise phone.Busy("Its original is still being set. Try again once that's done.")
+        if self._server and self._server.sing.recording and self._server.sing.singing == title:
+            raise phone.Busy("You're recording it. Try again once that's done.")
+        songs = self.songs
+        now = songs.edit_song(title, name, artist.strip(), change)
+        if now == title:
+            return
+        for kept in (self._unlike, self._recordings, self._sheets):
+            if title in kept:
+                kept[now] = kept.pop(title)
+        if self._open == title:
+            self._open = now
+        self.say("renamed", title=title, name=now)  # first, for the window to know the takes by it
+        self.session.renamed(title, now, songs.root / title, songs.root / now)
+
     def _hold(self, said: str, gone: Gone) -> None:
         """Something was deleted: for a while, it can be undone."""
         self._gone = gone
@@ -732,6 +772,8 @@ class App:
                 with window.step(f"Rating take {i} of {len(todo)}…"):
                     feedback.rate(self.songs, [take], silent, with_melody=needs_melody)
             except (audio.AudioError, MutagenError, OSError):  # the others can be, all the same
+                if not take.path.exists():  # deleted meanwhile, or the song was renamed
+                    return
                 self.say("error", text=f"{take.path.name} can't be read, so it isn't rated. It may be damaged.")
             self._show_song(title, len(todo) - i, silent)
 
@@ -1120,8 +1162,16 @@ class App:
                                                lambda: originals.sung_along(self.songs)),
                             replay=originals.replayed(self.songs, lambda title, number: None),
                             marks=self.settings.marks, from_app=True,
-                            settings=self.settings,
+                            settings=self.settings, edit=self._edit_for_phone,
                             changed=lambda: self._jobs["window"].put(("refresh", {})))
+
+    def _edit_for_phone(self, *asked) -> None:
+        done = Future()
+        self._jobs["window"].put(("edit-sent", {"done": done, "asked": asked}))
+        try:
+            done.result(timeout=60)
+        except TimeoutError:
+            raise phone.Busy("Zong is busy.") from None
 
     def _stop_phone(self) -> None:
         if self._phones:

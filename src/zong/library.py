@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tempfile
 import unicodedata
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, replace
@@ -44,11 +45,12 @@ _SOURCE = "woodshed:source"  # fingerprint of the file the take was made from, s
 _MELODY = "woodshed:melody"  # its notes, words and chords, to compare it with the original's melody
 _SUNG_ALONG = "zong:sung_along"  # there if it was sung over the song's original (along.py)
 _SENT_AS = "zong:sent_as"  # what the phone app that recorded it calls it, for a take that comes from one
-_ABOUT = ".about.json"  # in the folder of a song added before any take of it: who sings the original
+_ABOUT = ".about.json"  # in a song's folder: who sings the original, as you said. It comes before what its takes say
 _ORIGINAL = ".reference.json"  # in a song's folder, still under its former name: the melody its takes are rated against
 _BAND, _VOICE = ".reference-band.mp3", ".reference-voice.mp3"  # the recording itself, to sing along to (along.py)
 _FINDER_FILES = {".DS_Store"}  # Finder's own, left in any folder it shows
 _SKIPPED = ".skipped.json"  # recordings found in folders and passed over, so they aren't checked again
+_RENAMED = ".renamed.json"  # the songs you gave another name, the first one first, for the phone app to follow
 
 
 @dataclass(frozen=True)
@@ -462,12 +464,55 @@ class Library:
         return True
 
     def save_artist(self, song: str, artist: str) -> None:
-        """Who sings the song's original, on each of its takes; beside its original if it has none."""
-        takes = self.songs().get(song, [])
-        for path in takes:
-            self._save_tag(path, _ARTIST, artist)
-        if not takes:
-            files.replace_text(self.root / song / _ABOUT, json.dumps({"artist": artist}, ensure_ascii=False))
+        """Who sings the song's original, whatever its takes say; "" if that's not known."""
+        files.replace_text(self.root / song / _ABOUT, json.dumps({"artist": artist}, ensure_ascii=False))
+
+    def edit_song(self, song: str, name: str, artist: str | None = None, change: str | None = None) -> str:
+        """Gives a song another name, and `artist` unless that's None: what it's called from then on. `change` is what the phone
+        app calls that renaming, if it's from there. ValueError if it can't be: nothing is changed then."""
+        new, there = folder_name(name), self.find_song(name)
+        if song not in self.songs():
+            raise ValueError(f"“{song}” isn't in your library anymore.")
+        if not new or is_unsorted(new):
+            raise ValueError("A song can't be called that.")
+        if there not in (None, song):
+            raise ValueError(f"You already have “{there}”.")
+        if new != song:
+            (self.root / song).rename(self.root / new)
+            files.replace_text(self.root / _RENAMED, json.dumps([*self.renamed(), {"id": change or uuid.uuid4().hex, "from": song, "to": new}],
+                                                                ensure_ascii=False, indent=1))
+            for note in (self.root / _INCOMING).glob("*.json"):  # those of takes waiting to be filed, or being
+                with suppress(OSError, ValueError, TypeError):
+                    known = json.loads(note.read_text())
+                    if known.get("song") == song:
+                        files.replace_text(note, json.dumps({**known, "song": new}, ensure_ascii=False))
+            for path in self.songs()[new]:
+                with suppress(OSError, MutagenError):  # only what music apps show
+                    _describe(path, new)
+        if artist is not None and artist != (self.artist(new) or ""):
+            self.save_artist(new, artist)
+        return new
+
+    def renamed(self) -> list[dict]:
+        """The songs that were given another name, the first one first: {"id", "from", "to"}."""
+        try:
+            return json.loads((self.root / _RENAMED).read_text())
+        except (FileNotFoundError, ValueError):
+            return []
+
+    def since(self, count: int, song: str) -> str:
+        """What a song is called now, that was called so when `count` had been renamed()."""
+        for change in self.renamed()[count:]:
+            if change["from"] == song:
+                song = change["to"]
+        return song
+
+    def artist_changed(self, song: str) -> int | None:
+        """When you last said who sings it."""
+        try:
+            return (self.root / song / _ABOUT).stat().st_mtime_ns
+        except OSError:
+            return None
 
     def _save_tag(self, path: Path, desc: str, text: str) -> None:
         tags = _tags(path)
@@ -569,13 +614,11 @@ class Library:
         self._write_original(song, data)
 
     def artist(self, song: str) -> str | None:
-        """Who sings the original, as far as its latest takes say, or what you said when adding the song."""
-        if artist := next((t.artist for t in reversed(self.takes_of(song)) if t.artist), None):
-            return artist
+        """Who sings the original: what you said, or as far as its latest takes say."""
         try:
-            return json.loads((self.root / song / _ABOUT).read_text())["artist"]
+            return json.loads((self.root / song / _ABOUT).read_text())["artist"] or None
         except (FileNotFoundError, ValueError, KeyError, TypeError):
-            return None
+            return next((t.artist for t in reversed(self.takes_of(song)) if t.artist), None)
 
     def genius_id(self, song: str) -> int | None:
         """The song Genius recognized the most of its takes as."""
@@ -641,7 +684,7 @@ class Library:
             stem, n = f"{recorded:{_STAMP}}_{n}", n + 1
 
         tags = _tags(take)
-        tags.describe(f"{song or 'Unsorted take'} ({recorded:%Y-%m-%d})", song or UNSORTED, f"{recorded:%Y-%m-%dT%H:%M}")
+        tags.describe(*_described(song, recorded))
         tags[_TRANSCRIPT] = "\n".join(lines)
         for desc, value in ((_GENIUS_ID, genius_id and str(genius_id)), (_ARTIST, artist),
                             (_METRICS, metrics and metrics.to_json()), (_SOURCE, source),
@@ -650,6 +693,19 @@ class Library:
                 tags[desc] = value
         tags.save()
         return take.rename(folder / f"{stem}{take.suffix}")
+
+
+def _described(song: str | None, recorded: datetime) -> tuple[str, str, str]:
+    """A take's title, album and date, for music apps."""
+    return f"{song or 'Unsorted take'} ({recorded:%Y-%m-%d})", song or UNSORTED, f"{recorded:%Y-%m-%dT%H:%M}"
+
+
+def _describe(path: Path, song: str) -> None:
+    """The same, for a take that's there already."""
+    if recorded := take_time(path):
+        tags = _tags(path)
+        tags.describe(*_described(song, recorded))
+        tags.save()
 
 
 def _takes_in(folder: Path) -> list[Path]:

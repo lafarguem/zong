@@ -63,6 +63,13 @@ class Sorter(private val app: Application, private val takes: Takes, private val
 
     fun get() { agreed = true; soon() }
 
+    /** Only what follows your pitch, to sing along or to replay a take. */
+    fun getTracker() {
+        if (models.pitch.got == 1f) return
+        SortingService.start(app)
+        models.pitch.get()
+    }
+
     /** Stops where it is: the take is sorted another time. */
     fun stop() { busy = false; going?.cancel() }
 
@@ -87,7 +94,8 @@ class Sorter(private val app: Application, private val takes: Takes, private val
         try {
             val listened = listening.await() ?: return fail(take, NOTHING_HEARD)
             withContext(Dispatchers.IO) { takes.keep(take, listened) }
-            if (take.song != null) file(take, listened, take.song) else recognize(take, listened)
+            val song = takes[take.id]?.song  // it may have been renamed meanwhile
+            if (song != null) file(take, listened, song) else recognize(take, listened)
         } catch (stopped: CancellationException) {
             if (!busy) { listening.cancel(); takes.put(take); throw stopped }
         } catch (error: Exception) {
@@ -131,7 +139,7 @@ class Sorter(private val app: Application, private val takes: Takes, private val
     /** Rates those sorted here again: what scores what has changed. */
     fun rate() {
         scope.launch {
-            for (take in takes.all.filter { it.state == State.Filed && it.macId == null }) withContext(Dispatchers.IO) { takes.listened(take) }?.let { file(take, it, take.song) }
+            for (take in takes.all.filter { it.state == State.Filed && it.macId == null }) withContext(Dispatchers.IO) { takes.listened(take) }?.let { file(take, it, takes[take.id]?.song) }
         }
     }
 

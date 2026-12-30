@@ -73,6 +73,10 @@ class Rejected(Exception):
     """A take that isn't kept: why, for the phone to say."""
 
 
+class Busy(Exception):
+    """What's asked can't be done yet: why."""
+
+
 class Woken(Exception):
     """Something else came before an answer did (Session.wake())."""
 
@@ -138,6 +142,19 @@ class Session:
         for take in self.takes():
             if take.get("path") == str(path):
                 self.remove(take["id"])
+
+    def renamed(self, song: str, name: str, before: Path, now: Path) -> None:
+        """A song is called `name` from now on: its folder was `before`, and is `now`."""
+        with self._changed:
+            for entry in self._takes.values():
+                if entry.get("song") == song:
+                    entry["song"] = name
+                if (result := entry.get("result")) and result.get("song") == song:
+                    entry["result"] = {**result, "song": name}
+                if (path := Path(entry.get("path", ""))).parent == before:
+                    entry["path"] = str(now / path.name)
+                if "options" in entry:  # as filing._asked() words them
+                    entry["options"] = [f"{name} (your songs)" if option == f"{song} (your songs)" else option for option in entry["options"]]
 
     def ask(self, take: str, options: list[str]) -> dict | None:
         """Which song the take is, as answered on the phone: {"option": index}, {"name": typed, and "artist" if it was picked} or {"unsorted":
@@ -297,7 +314,7 @@ class Server(ThreadingHTTPServer):
                  max_bytes: int = MAX_UPLOAD_BYTES, sing: "Singing | None" = None,
                  replay: "Replaying | None" = None, marks: "Callable[[], zong_core.Marks] | None" = None,
                  from_app: bool = False, changed: Callable[[], None] = lambda: None,
-                 settings: Config | None = None):
+                 settings: Config | None = None, edit: "Callable[..., None] | None" = None):
         super().__init__(("0.0.0.0" if cert else "127.0.0.1", port), _Handler)
         if cert:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -313,10 +330,15 @@ class Server(ThreadingHTTPServer):
         self.from_app = from_app  # the desktop app puts this up, not `zong serve`: the page says so
         self.changed = changed  # told once the library or the settings were, from the phone
         self.settings = settings  # those the phone app shares
+        self.edit = edit or self._edit  # has a song called something else: as Library.edit_song() is asked. Raises Busy, too
         self._sent: dict[str, tuple[str, float]] = {}  # when each take was recorded, as sent -> its id, its length
         self._naming = threading.Lock()
         self.open_seconds = 25.0  # how long a page's question whether this still runs is left unanswered (/open)
         self._closing, self._asking, self._count = threading.Event(), 0, threading.Lock()
+
+    def _edit(self, song: str, name: str, artist: str | None, change: str | None) -> None:
+        now = self.songs.edit_song(song, name, artist, change)
+        self.session.renamed(song, now, self.songs.root / song, self.songs.root / now)
 
     def closed(self) -> bool:
         """Waits for close_pages(), up to open_seconds: whether it was called. A page keeps asking (/open), so
@@ -554,6 +576,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._tune(parse_qs(url.query))
         if path in ("/takes/delete", "/takes/again", "/library/delete"):
             return self._do_to_take(path)
+        if path == "/library/edit":
+            return self._edit()
         if path == "/library/original":
             return self._original()
         if path == "/library/original/delete":
@@ -656,6 +680,23 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(404, error="that take isn't there")
         self._json(200, ok=True)
 
+    def _edit(self) -> None:
+        """Another name (`name`) for the song `title`, and who sings it (`artist`). `id`: what the app calls that change."""
+        asked = self._sent_json()
+        given = [asked.get(name) for name in ("title", "name", "artist", "id")] if isinstance(asked, dict) else [None]
+        if not all(isinstance(value, str) and len(value) <= 200 for value in given):
+            return self._json(400, error="what to change wasn't said")
+        if given[0] not in self.server.songs.songs():
+            return self._json(404, error="that song isn't in your library")
+        try:
+            self.server.edit(*given)
+        except Busy as error:
+            return self._json(503, error=str(error))
+        except (ValueError, OSError) as error:
+            return self._json(409, error=str(error))
+        self.server.changed()
+        self._json(200, ok=True)
+
     def _original(self) -> None:
         """A song's original, set in the phone app, for a song it may have added: what's kept of it, then the song without its
         singer, then its singer alone (X-Parts says how long each is)."""
@@ -738,6 +779,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, available=marks is not None, songs=[
                 {**song, **shelf.changed(songs, song["title"])} for song in shelf.songs(songs, marks())]
                 if marks else [])
+        if path == "/library/renamed":  # for the app to call them so too, rather than take them for others
+            return self._json(200, renamed=songs.renamed())
         title, number = asked.get("title", [""])[0], asked.get("take", [""])[0]
         takes = songs.songs().get(title)
         if marks is None or takes is None:

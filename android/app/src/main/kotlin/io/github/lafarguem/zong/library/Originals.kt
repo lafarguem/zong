@@ -72,6 +72,24 @@ class Originals(private val folder: File) {
 
     fun keep(about: About) { sent(about.title, null); kept = kept + (about.title to about) }
 
+    /** A song is called `name` from now on: its original goes with it, unless that one has its own. */
+    fun renamed(title: String, name: String) {
+        coming(title)?.let { was ->
+            if (coming(name) != null || !desk(title).renameTo(desk(name))) return@let drop(title)
+            val now = was.copy(title = name)
+            coming = coming.map { if (it.title == title) now else it }
+            write(now)
+        }
+        kept[title]?.let { was ->
+            if (name in kept) return@let forget(title)
+            place(name).deleteRecursively()
+            if (!place(title).renameTo(place(name))) return@let
+            val now = was.copy(title = name)
+            place(name).resolve("about.json").replace(now.json().toString())
+            kept = kept - title + (name to now)
+        }
+    }
+
     fun forget(title: String) {
         kept = kept - title
         place(title).deleteRecursively()
