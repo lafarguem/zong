@@ -63,7 +63,7 @@ navigator.mediaDevices?.addEventListener("devicechange", showListenings);
 let sung = null;  // the takes there were before the one just sung, until another song is
 /** What becomes of the take just sung, under the song: it opens the take, to hear it and see how its rating goes. */
 function showSung() {
-  const take = sung && session.find((one) => one.song === singing.title() && !sung.has(one.id)), place = $("s-take");
+  const take = sung && session.find((one) => one.song === called(singing.title()) && !sung.has(one.id)), place = $("s-take");
   if (!take) return place.replaceChildren();
   if (take.status === "short") {
     return place.replaceChildren(make("span", `${KEEP} ${clock(take.seconds)}`), ...keeping(take));
@@ -85,14 +85,14 @@ function showSing(title) {
 }
 
 function leaveSing() {
-  const title = singing.title();
+  const title = called(singing.title());
   show("library");
   if (wanted !== title) openSong(title);
 }
 
 /** Back to the take's song, unless it's the one there. */
 function leaveReplay() {
-  const [title] = replaying.asked();
+  const title = called(replaying.asked()[0]);
   show("library");
   if (title && wanted !== title) openSong(title);
 }

@@ -1,6 +1,7 @@
 package io.github.lafarguem.zong
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
@@ -24,6 +25,7 @@ class MainActivity : ComponentActivity(), May {
     private val app get() = application as Zong
     private var pending: Pair<List<String>, () -> Unit>? = null  // what's asked for, and what it's for
     override var refused by mutableStateOf<String?>(null)
+    override var tells by mutableStateOf(true); private set
     private val asking = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val (permissions, then) = pending ?: return@registerForActivityResult
         pending = null
@@ -42,6 +44,8 @@ class MainActivity : ComponentActivity(), May {
                 if (app.singing.playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
+            val goesOn = (app.sorter.busy || app.sync.busy || app.models.pitch.going) && app.recorder.now == null && !app.singing.playing
+            LaunchedEffect(goesOn) { if (goesOn) telling() }
             Theme { Shell(app, this) }
         }
     }
@@ -50,6 +54,12 @@ class MainActivity : ComponentActivity(), May {
         super.onStart()
         app.sync.start()
         app.news.look()
+    }
+
+    override fun onResume() {
+        super.onResume()  // from its settings, or from what asks
+        val notifications = getSystemService(NotificationManager::class.java)
+        tells = notifications.areNotificationsEnabled() && notifications.getNotificationChannel("sorting")?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     override fun onStop() {
@@ -69,7 +79,10 @@ class MainActivity : ComponentActivity(), May {
     override fun recording(then: () -> Unit) = having(listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS), then)
     override fun seeing(then: () -> Unit) = having(listOf(Manifest.permission.CAMERA), then)
 
-    override fun telling() { if (pending == null && !can(Manifest.permission.POST_NOTIFICATIONS)) asking.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
+    override fun notifications() = startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+
+    /** Something goes on by itself, which a notification says how far is. Nothing waits for that: Android only asks the first times. */
+    private fun telling() { if (pending == null && !can(Manifest.permission.POST_NOTIFICATIONS)) asking.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
 
     private fun having(permissions: List<String>, then: () -> Unit) {
         val missing = permissions.filterNot(::can)

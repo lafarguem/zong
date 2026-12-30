@@ -156,6 +156,8 @@ dialog:has(.suggesting) { overflow: visible; }  /* they may go past its end */
 .titled { display: flex; align-items: flex-end; gap: 28px; }
 .titled h1 { flex: 1; min-width: 0; }
 .back { margin-bottom: 18px; }
+.over { justify-content: space-between; margin-bottom: 18px; }
+.over .back { margin: 0; }
 /* An arrow, to where it goes back to, or on to: pointed at, it sets off. */
 .back::before, .opens::after { content: ""; display: inline-block; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 2px 0 0; vertical-align: 1.5px; opacity: .55;
                                transition: translate .22s cubic-bezier(.3, .7, .2, 1), opacity .2s, border-color .2s; }
@@ -315,6 +317,7 @@ dialog header { margin-bottom: 20px; }
 dialog h2 { flex: 1; margin: 0; font-weight: 800; font-size: 30px; line-height: 1.05; letter-spacing: -.035em; }
 dialog form:not(.points) { display: flex; flex-direction: column; gap: 14px; }
 dialog p, dialog .answer { margin: 14px 0 0; }
+dialog .named { display: flex; flex-direction: column; gap: 2px; }
 dialog .main { align-self: flex-start; margin-top: 10px; }
 dialog.wide { width: min(640px, calc(100vw - 48px)); }
 dialog .steps { margin: 0; padding-left: 20px; line-height: 1.7; }

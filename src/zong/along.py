@@ -289,6 +289,11 @@ class Session:
     def recording(self) -> bool:
         return self._recording is not None
 
+    @property
+    def singing(self) -> str:
+        """The song sung along to last."""
+        return self._title
+
     def finish(self) -> bool:
         """Ends the take being recorded. False if there's none."""
         with self._lock:

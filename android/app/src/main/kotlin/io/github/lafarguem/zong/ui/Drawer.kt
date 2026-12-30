@@ -126,7 +126,7 @@ import kotlin.math.roundToInt
     val scroll = rememberScrollState()
     var long by remember { mutableIntStateOf(0) }  // what's in it, whole…
     var fixed by remember { mutableIntStateOf(0) }  // …with its handle, and its foot
-    BackHandler(open, opening::close)
+    if (open) BackHandler(onBack = opening::close)  // made as it opens, it's before the page's under it
     if (open || !closed) Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.6f * opening.share) }
         .clickable(null, null, onClickLabel = "Close", onClick = opening::close))
     BoxWithConstraints(Modifier.fillMaxSize().padding(top = CLEAR + 8.dp, bottom = if (open) maxOf(below, keyboard) else below).clipToBounds(), Alignment.BottomCenter) {

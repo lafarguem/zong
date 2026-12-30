@@ -130,7 +130,16 @@ class Takes(private val folder: File, private val hides: (Held) -> Boolean = { f
     /** Who sings the song of a take sorted here, if that was found with it. */
     fun artist(take: Take): String? = runCatching { JSONObject(folder.resolve(take.id).resolve("listened.json").readText()).text("artist") }.getOrNull()
 
-    /** The same, as it's sent: empty if it hasn't been sorted here. */
+    fun setArtist(take: Take, artist: String) {
+        folder.resolve(take.id).resolve("listened.json").takeIf(File::exists)?.let { it.replace(JSONObject(it.readText()).put("artist", artist).toString()) }
+    }
+
+    /** A song is called `name` from now on. */
+    fun renamed(title: String, name: String) {
+        for (take in all) put(take.copy(song = if (take.song == title) name else take.song, options = take.options.map { if (it == title) name else it }))
+    }
+
+    /** What was heard in it, as it's sent: empty if it hasn't been sorted here. */
     fun heard(take: Take): ByteArray = if (take.state != State.Filed) ByteArray(0) else runCatching { folder.resolve(take.id).resolve("listened.json").readBytes() }.getOrDefault(ByteArray(0))
 
     fun put(take: Take) {

@@ -26,7 +26,7 @@ def changed(library: Library, title: str) -> dict:
     """What tells a song's takes, and its original, from what they were before a change: the phone app only gets those again."""
     takes = [(path.name, path.stat().st_mtime_ns) for path in library.songs().get(title, [])]
     return {"takes_changed": hashlib.sha256(repr((SHOWN, takes)).encode()).hexdigest()[:16],
-            "original_changed": library.original_changed(title)}
+            "original_changed": library.original_changed(title), "artist_changed": library.artist_changed(title)}
 
 
 def _sung(library: Library, title: str) -> bool:
@@ -87,7 +87,7 @@ def song(library: Library, title: str, marks: zong_core.Marks, listener: Listene
     """A song's takes, oldest first, with how each rated (as far as it's been measured), how each of its lines goes
     against its original's melody, and that original."""
     takes, ratings, original = _ratings(library, title, library.songs().get(title, []), listener)
-    return {"title": title, "original": _original(library, title),
+    return {"title": title, "artist": library.artist(title), "original": _original(library, title),
             "takes": [_take(library, title, number, len(takes), take, rated, original, marks)
                       for number, (take, rated) in enumerate(zip(takes, ratings), 1)],
             "lines": _lines([c for _, _, c in feedback.compared(takes, ratings)], original, marks)}

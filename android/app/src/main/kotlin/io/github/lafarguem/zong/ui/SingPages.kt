@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Text(if (model.failed) "Pitch tracking couldn't be downloaded" else if (model.going) "Downloading pitch tracking" else "To see your voice, pitch tracking has to be downloaded: $all MB",
             Type.small, colors.dim, Modifier.weight(1f))
-        if (model.going) Text("${(model.got * all).roundToInt()} of $all MB", Type.small, colors.dim) else Link(if (model.failed) "Try again" else "Download") { model.get() }
+        if (model.going) Text("${(model.got * all).roundToInt()} of $all MB", Type.small, colors.dim) else Link(if (model.failed) "Try again" else "Download") { app.sorter.getTracker() }
     }
     if (model.going) Progress(model.got, Modifier.padding(top = 8.dp))
 }
@@ -50,7 +50,7 @@ import kotlin.math.roundToInt
     val roll = remember(session) { session?.let { Roll(it.score) } }
     var now by remember(session) { mutableDoubleStateOf(session?.player?.at() ?: 0.0) }
     BackHandler { places.singing = false }
-    LaunchedEffect(Unit) { if (!app.sorter.metered) app.models.pitch.get() }  // else it's asked
+    LaunchedEffect(Unit) { if (!app.sorter.metered) app.sorter.getTracker() }  // else it's asked
     val waiting = if (singing.playing) null else session?.player?.at()  // where
     if (session != null) LaunchedEffect(session, waiting) {
         do { withFrameNanos { now = session.player.at() } } while (singing.playing)

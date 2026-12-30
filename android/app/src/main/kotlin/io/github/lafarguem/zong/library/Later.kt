@@ -15,6 +15,9 @@ data class Change(val path: String, val what: Map<String, Any>) {
         /** A take sent from here that couldn't be filed: the Mac tries once more. */
         fun again(take: Take) = Change("/takes/again", mapOf("as" to take.id))
         fun original(title: String) = Change("/library/original/delete", mapOf("title" to title))
+        /** Another name for a song, and who sings it ("" if that's not known): the Mac says that `id` when it lists what was renamed. */
+        const val EDIT = "/library/edit"
+        fun edited(id: String, title: String, name: String, artist: String) = Change(EDIT, mapOf("id" to id, "title" to title, "name" to name, "artist" to artist))
         fun answered(macId: String, answer: Map<String, Any>) = Change("/takes/${Uri.encode(macId)}/answer", answer)
     }
 }
@@ -28,10 +31,15 @@ class Later(private val file: File) {
     @Synchronized fun done(change: Change) = keep(all - change)
     @Synchronized fun clear() = keep(emptyList())
 
+    /** A song was given another name on the Mac, which is told of it by that. */
+    @Synchronized fun renamed(title: String, name: String) = keep(all.map { if (it.what["title"] == title) it.copy(what = it.what + ("title" to name)) else it })
+
     fun deletes(title: String, take: String) = Change.deleted(title, take) in all
     fun drops(original: String) = Change.original(original) in all
     fun answers(macId: String?) = macId != null && all.any { it.path == Change.answered(macId, emptyMap()).path }
 
+    /** Whether a song was edited here: until the Mac's told, nothing goes there by its new name, which would be another song's, nor comes by its former one. */
+    val edits get() = all.any { it.path == Change.EDIT }
     fun retries(take: Take) = Change.again(take) in all
 
     private fun keep(changes: List<Change>) {

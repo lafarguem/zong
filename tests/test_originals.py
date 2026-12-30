@@ -263,7 +263,7 @@ def test_you_can_look_again_with_the_real_artist_who_is_then_kept(covered):
     assert covered.searched == ["Some Cover Singer Harbor Lights official audio",
                                 "The Originals Harbor Lights official audio"]
     assert "Saved The Originals as the artist of “Harbor Lights”" in text(result)
-    assert [take.artist for take in covered.library.takes_of("Harbor Lights")] == ["The Originals"] * 2
+    assert covered.library.artist("Harbor Lights") == "The Originals"
     assert covered.library.original("Harbor Lights").file == "https://www.youtube.com/watch?v=a1"
 
 
@@ -272,7 +272,7 @@ def test_an_artist_is_only_kept_once_you_pick_a_video_it_found(covered):
 
     assert result.exit_code == 0, result.output
     assert len(covered.searched) == 2 and covered.downloaded == [] and "Nothing was changed" in text(result)
-    assert covered.library.takes_of("Harbor Lights")[-1].artist == "Some Cover Singer"
+    assert covered.library.artist("Harbor Lights") == "Some Cover Singer"
 
 
 def test_you_can_look_again_with_the_arrow_keys(covered, monkeypatch):
@@ -285,7 +285,7 @@ def test_you_can_look_again_with_the_arrow_keys(covered, monkeypatch):
     assert result.exit_code == 0, result.output
     assert covered.searched[-1] == "The Originals Harbor Lights official audio"
     assert [url for url, _ in covered.downloaded] == ["https://www.youtube.com/watch?v=a1"]
-    assert covered.library.takes_of("Harbor Lights")[-1].artist == "The Originals"
+    assert covered.library.artist("Harbor Lights") == "The Originals"
 
 
 def test_when_youtube_finds_nothing_you_can_name_the_artist(online, monkeypatch):
@@ -297,7 +297,7 @@ def test_when_youtube_finds_nothing_you_can_name_the_artist(online, monkeypatch)
     assert result.exit_code == 0, result.output
     assert "YouTube found nothing for “Harbor Lights”. Another artist to search for, or Enter to cancel" \
         in text(result)
-    assert online.library.takes_of("Harbor Lights")[0].artist == "The Originals"  # it had none
+    assert online.library.artist("Harbor Lights") == "The Originals"  # it had none
     assert online.library.has_original("Harbor Lights")
 
 

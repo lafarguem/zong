@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val way = remember { mutableFloatStateOf(1f) }  // how far it's dragged from one to the other
-    BackHandler(isOpen, onShrink)
+    if (isOpen) BackHandler(onBack = onShrink)  // the last one made goes first: made as it opens, it's before the page's under it
     DarkStatusIcons(isOpen)
 
     Layout({

@@ -3,10 +3,11 @@ import sys
 from datetime import datetime
 
 import pytest
-from conftest import SONGS, add_take, mishear
+from conftest import SONGS, add_take, mishear, recording
+from mutagen.id3 import ID3
 
 from zong import audio
-from zong.library import Library, is_confident
+from zong.library import Library, Note, is_confident
 from zong.melody import Melody
 
 
@@ -166,3 +167,35 @@ time.sleep(60)
     take, = library.waiting()
     assert [p.name for p in library.incoming.iterdir()] == ["2026-09-22_18-30-00.m4a.wav"]
     assert abs(audio.seconds(take) - 1) < 0.01
+
+
+def test_a_song_given_another_name_keeps_all_it_has(tmp_path):
+    library = Library(tmp_path / "lib")
+    take = add_take(library, recording(tmp_path, "x.wav"), "Harbour Lite", 0, 20, datetime(2026, 9, 1, 10, 0), ["la la"], artist="Heard Wrong")
+    raw = library.raw_path(datetime(2026, 9, 2))
+    raw.touch()
+    library.note(raw, Note("Harbour Lite", sung_along=True))
+    library.add_song("Gravel Road")
+
+    for name in ("", " .. ", "unsorted", "gravel road"):
+        with pytest.raises(ValueError):
+            library.edit_song("Harbour Lite", name)
+    assert library.renamed() == [] and take.exists()
+
+    assert library.edit_song("Harbour Lite", "Harbor/Lights", "The Tide") == "Harbor-Lights"
+    assert [take.transcript for take in library.takes_of("Harbor-Lights")] == ["la la"] and library.find_song("Harbour Lite") is None
+    assert library.artist("Harbor-Lights") == "The Tide"
+    assert ID3(library.songs()["Harbor-Lights"][0]).getall("TALB")[0].text == ["Harbor-Lights"]
+    assert library.noted(raw) == Note("Harbor-Lights", sung_along=True)
+    assert library.edit_song("Harbor-Lights", "harbor-lights", "") == "harbor-lights"  # only its case
+    assert list(library.songs()) == ["Gravel Road", "harbor-lights"] and library.artist("harbor-lights") is None
+    assert library.since(0, "Harbour Lite") == "harbor-lights" and library.since(2, "Harbour Lite") == "Harbour Lite"
+
+
+def test_the_artist_you_say_comes_before_the_one_found(tmp_path):
+    library, source = Library(tmp_path / "lib"), recording(tmp_path, "x.wav")
+    add_take(library, source, "Harbor Lights", 0, 20, datetime(2026, 9, 1), ["la"], artist="A Cover Band")
+    assert library.artist("Harbor Lights") == "A Cover Band"
+    library.edit_song("Harbor Lights", "Harbor Lights", "The Tide")
+    add_take(library, source, "Harbor Lights", 0, 20, datetime(2026, 9, 2), ["la"], artist="A Cover Band")
+    assert library.artist("Harbor Lights") == "The Tide" and library.renamed() == []

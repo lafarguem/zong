@@ -265,9 +265,9 @@ suspend fun unhurried(animate: suspend () -> Unit) {
     Canvas(modifier.fillMaxWidth().height(3.dp)) { drawRect(track); drawRect(fill, size = Size(size.width * shown, size.height)) }
 }
 
-@Composable fun Field(value: String, hint: String, onDone: () -> Unit = {}, onChange: (String) -> Unit) {
+@Composable fun Field(value: String, hint: String, onDone: () -> Unit = {}, name: String = hint, onChange: (String) -> Unit) {
     val line = colors.line
-    BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = hint }, textStyle = Type.body.copy(color = colors.fg), singleLine = true,
+    BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = name }, textStyle = Type.body.copy(color = colors.fg), singleLine = true,
         cursorBrush = SolidColor(colors.hot), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions { onDone() }) { field ->
         Box(Modifier.height(52.dp).drawBehind { drawRect(line, Offset(0f, size.height - 1.5.dp.toPx()), Size(size.width, 1.5.dp.toPx())) }, Alignment.CenterStart) {
             if (value.isEmpty()) Text(hint, color = colors.dim)

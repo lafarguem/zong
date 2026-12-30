@@ -19,10 +19,12 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
+import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 private const val UNSORTED = "Unsorted"  // the song of those that have none, for the Mac
 private const val PATIENCE = 5 * 60_000L
+private const val RENAMED = "renamed"  // the renamings on the Mac that were followed here
 const val NOTHING_HEARD = "No singing is heard in it"
 
 /** Keeps this phone and the Mac the same, while the app is open and the Mac's there, then until it has sorted the takes sent: takes and what was done here go to the Mac,
@@ -36,6 +38,8 @@ class Sync(private val app: Application, private val settings: SharedPreferences
     var asked by mutableStateOf<Asked?>(null); private set  // how syncing goes, when you ask for it
     var synced by mutableLongStateOf(settings.getLong("synced", 0)); private set
     var mac: Mac? = link?.let(::Mac); private set
+    var held: (String) -> Boolean = { false }  // whether something is being done with a song: it can't be renamed meanwhile
+    var renaming: (String, String) -> Unit = { _, _ -> }  // a song is about to be called something else
     private val unwanted = mutableSetOf<Pair<String, String>>()  // the originals the Mac couldn't use, and since when they're so
     private val soon = Channel<Unit>(Channel.CONFLATED)
     private val changed = Channel<Unit>(Channel.CONFLATED)  // there may be recordings to get
@@ -53,7 +57,7 @@ class Sync(private val app: Application, private val settings: SharedPreferences
     }
 
     fun unpair() {
-        settings.edit { remove("mac"); remove("synced") }
+        settings.edit { remove("mac"); remove("synced"); remove(RENAMED) }
         link = null
         mac = null
         there = false
@@ -134,10 +138,14 @@ class Sync(private val app: Application, private val settings: SharedPreferences
             there = true
             refused = false
             if (shared.sync(mac)) sorter.rate()
+            if (!rename(mac)) return
             for (change in later.all) tell(mac, change)
+            if (later.edits) return  // meanwhile: it's told first, the next time, which is soon
             for (take in takes.all.filter { it.state == State.Kept || it.state == State.Filed && it.macId == null }.reversed()) if (takes[take.id] != null) send(mac, take)
+            if (later.edits) return
             for (title in originals.kept.keys) if (!originals.sent(title) && title to originals.stamp(title) !in unwanted) give(mac, title)
             follow(mac)
+            if (later.edits) return
             val renewed = withContext(Dispatchers.IO) { songs.refresh(mac, { done, of -> scope.launch { getting = done to of } }) { scope.launch { if (mac === this@Sync.mac) it() } } }
             if (renewed || wanted) for (take in takes.all) if (take.state == State.Filed && take.macId != null && take.song == null) learn(take, sent(mac, take))  // it may have a song there by now
             for (take in takes.all) if (take.state == State.Filed && take.macId != null && take.song != null && songs[take.song]?.takes?.none { it.here?.id == take.id } == true) takes.delete(take.id)  // the library has it
@@ -157,12 +165,49 @@ class Sync(private val app: Application, private val settings: SharedPreferences
         }
     }
 
+    /** Has the songs renamed on the Mac called so here too. False if one can't be yet: nothing is to be sent by its former name. */
+    private suspend fun rename(mac: Mac): Boolean {
+        val all = try { withContext(Dispatchers.IO) { mac.json("/library/renamed") }.getJSONArray("renamed").objects() } catch (error: Refused) { if (error.status == 404) return true else throw error }  // an older Zong
+        val first = settings.getStringSet(RENAMED, null) == null && songs.none  // just paired: songs of these names are others
+        for (one in all) {
+            val (id, title, name) = listOf("id", "from", "to").map(one::getString)
+            if (id in settings.getStringSet(RENAMED, null).orEmpty()) continue
+            if (!first) {
+                if (held(title)) return false
+                later.renamed(title, name)
+                renamed(title, name)
+            }
+            follows(id)
+        }
+        return true
+    }
+
+    /** That renaming is done here. */
+    private fun follows(id: String) = settings.edit { putStringSet(RENAMED, settings.getStringSet(RENAMED, null).orEmpty() + id) }
+
+    private fun renamed(title: String, name: String) {
+        renaming(title, name)
+        songs.renamed(title, name)
+    }
+
+    /** Gives a song another name, and says who sings it ("" if that's not known): here, and on the Mac. */
+    fun edit(title: String, name: String, artist: String) {
+        if (link != null) {
+            val id = UUID.randomUUID().toString()
+            if (name != title) follows(id)
+            later.add(Change.edited(id, title, name, artist))
+        }
+        if (name != title) renamed(title, name)
+        songs.setArtist(name, artist)
+        soon()
+    }
+
     /** Has the Mac do what was done here. */
     private suspend fun tell(mac: Mac, change: Change) {
         try {
             withContext(Dispatchers.IO) { mac.tell(change) }
         } catch (error: Refused) {
-            if (error.status == 403) throw error
+            if (error.status == 403 || error.status == 503) throw error  // it's busy with that song: it's told again the next time, before anything else
             val sent = change.what["as"] as String?
             // It's filing that take at the moment: it's asked again.
             if (sent != null && error.status == 404 && change.path == Change.DELETE && withContext(Dispatchers.IO) { mac.json("/takes/sent", "as" to sent) }.optJSONObject("take") != null) return
