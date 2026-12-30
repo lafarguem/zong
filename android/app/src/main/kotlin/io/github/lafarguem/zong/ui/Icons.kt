@@ -31,6 +31,7 @@ object Icons {
     val Back = Drawing("M15 5l-7 7l7 7")
     val Chevron = Drawing("M4 8l8 8l8 -8")
     val Play = Drawing("M7 4.5l12 7.5l-12 7.5z")
+    val Pencil = Drawing("M4 20l1.1 -4.6l10.9 -10.9a2.47 2.47 0 0 1 3.5 3.5l-10.9 10.9zM13.4 7.1l3.5 3.5", 2f)
     val Bin = Drawing("M4 6.5h16M9 6.5v-3h6v3M6 6.5l1 14h10l1 -14M10 10.5v6M14 10.5v6", 2f)
     val Share = Drawing("M12 15v-11.5M7.5 8l4.5 -4.5l4.5 4.5M5 12.5v8h14v-8", 2f)
     val Settings = Drawing("M3.5 7.5h8M17.5 7.5h3M3.5 16.5h3M12.5 16.5h8M11.5 7.5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M6.5 16.5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", 2.2f)

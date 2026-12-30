@@ -13,7 +13,8 @@ import sounddevice as sd
 from conftest import SONGS, add_take, mishear, recording
 from test_genius import hit, linked
 
-from zong import audio, config, genius, isolate, recorder, transcribe
+from zong import audio, config, filing, genius, isolate, recorder, transcribe
+from zong.library import Library
 from zong.rating import Metrics
 
 
@@ -431,3 +432,13 @@ def test_a_song_named_unsorted_is_none(zong, name):
     assert filing.choice_named(name, zong.library).song is None
     named = filing._choice_for(genius.Candidate("Unsorted", "The Originals", 7), zong.library)
     assert named.song == "Unsorted (The Originals)"
+
+
+def test_a_take_of_a_song_renamed_while_it_is_filed_goes_there(tmp_path):
+    songs = Library(tmp_path / "lib")
+    songs.add_song("Harbour Lite")
+    sent = filing.Sent(songs.raw_path(datetime(2026, 9, 1)), renamed=len(songs.renamed()))
+    choice = filing.Choice("Harbour Lite", artist="The Tide")
+    songs.edit_song("Harbour Lite", "Harbor Lights")
+    assert filing._now(choice, sent, songs) == filing.Choice("Harbor Lights", artist="The Tide")
+    assert filing._now(filing.Choice(None), sent, songs) == filing.Choice(None)

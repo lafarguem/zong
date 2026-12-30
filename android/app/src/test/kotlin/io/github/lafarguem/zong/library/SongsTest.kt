@@ -64,4 +64,57 @@ class SongsTest {
         assertTrue(originals.place("Harbor Lights").resolve("original.json").exists())
         assertFalse("Harbor Lights" in Originals(folder.root.resolve("originals")).kept)  // the app was killed meanwhile
     }
+
+    @Test fun `a song given another name keeps all it has here`() {
+        val place = fromTheMac("Harbour Lite")
+        place.resolve("takes.json").writeText("""{"takes": [{"file": "a.mp3", "number": 1, "recorded": "2026-06-01 20:00"}]}""")
+        place.resolve("known.json").writeText("""{"heard": ["la"], "artist": "Heard Wrong"}""")
+        place.resolve("about.json").writeText(About("Harbour Lite", "Official", true, null).json().toString())
+        val heard = folder.root.resolve("heard").apply(File::mkdirs)
+        heard.resolve("${hashed("Harbour Lite/a.mp3")}.sound").writeText("sound")
+        val takes = Takes(folder.root.resolve("takes"))
+        val take = takes.begin("Harbour Lite", "Phone microphone")
+        originals.add(Coming("Harbour Lite", null, "https://youtu.be/x", "Official"))
+        val songs = Songs(library, heard, Later(folder.root.resolve("later.json")), takes, originals)
+
+        songs.renamed("Harbour Lite", "Harbor Lights")
+        songs.setArtist("Harbor Lights", "The Tide")
+        for (one in listOf(songs, Songs(library, heard, Later(folder.root.resolve("later.json")), Takes(folder.root.resolve("takes")), Originals(folder.root.resolve("originals"))))) {
+            val song = one["Harbor Lights"]!!
+            assertNull(one["Harbour Lite"])
+            assertEquals("Harbor Lights" to "Harbor Lights", song.takes.single().song to song.original!!.title)
+            assertEquals("sound", one.audio(song.takes.single(), null).readText())
+            assertEquals("The Tide", one.artist("Harbor Lights"))
+        }
+        assertEquals("Harbor Lights", takes[take.id]!!.song)
+        assertEquals("The Tide", originals.coming("Harbor Lights")!!.artist)
+        assertTrue(originals.desk("Harbor Lights").resolve("coming.json").exists())
+        songs.setArtist("Harbor Lights", "")
+        assertNull(songs.artist("Harbor Lights"))
+    }
+
+    @Test fun `an original set here goes with its song's name, and isn't sent again`() {
+        val desk = originals.place("Harbour Lite").apply(File::mkdirs)
+        desk.resolve("original.json").writeText("{}")
+        desk.resolve("about.json").writeText(About("Harbour Lite", "Official", true, null).json().toString())
+        val mine = Originals(folder.root.resolve("originals"))
+        mine.sent("Harbour Lite", mine.stamp("Harbour Lite"))
+        mine.renamed("Harbour Lite", "Harbor Lights")
+        assertEquals(setOf("Harbor Lights"), mine.kept.keys)
+        assertTrue(mine.sent("Harbor Lights"))
+        assertEquals("Harbor Lights", Originals(folder.root.resolve("originals")).kept.values.single().title)
+    }
+
+    @Test fun `what the Mac wasn't told yet of a song it renamed is told by its new name`() {
+        val later = Later(folder.root.resolve("later.json"))
+        later.add(Change.deleted("Harbour Lite", "a.mp3"))
+        later.renamed("Harbour Lite", "Harbor Lights")
+        assertTrue(later.deletes("Harbor Lights", "a.mp3") && !later.deletes("Harbour Lite", "a.mp3"))
+        assertFalse(later.edits)
+        val edited = Change.edited("a", "Harbor Lights", "Low Water", "")
+        later.add(edited)
+        assertTrue(Later(folder.root.resolve("later.json")).edits)
+        later.done(edited)
+        assertFalse(later.edits)
+    }
 }

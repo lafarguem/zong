@@ -69,7 +69,7 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
 }
 
 /** A song's original, in a drawer: to be found for a song (a new one if it has no title), then changed. */
-@Composable fun OriginalDrawer(app: Zong, may: May, places: Places, adding: Adding, below: Dp) {
+@Composable fun OriginalDrawer(app: Zong, places: Places, adding: Adding, below: Dp) {
     var open by remember(adding) { mutableStateOf(true) }
     var replacing by remember(adding) { mutableStateOf(false) }
     var there by remember(adding) { mutableStateOf<Pair<Coming?, About?>>(null to null) }
@@ -96,7 +96,6 @@ fun Zong.settingShare(coming: Coming?) = coming?.takeIf { it.stage == Stage.Gett
                 replacing = false
                 places.song = title
                 open = false
-                may.telling()
             }
         }
     }

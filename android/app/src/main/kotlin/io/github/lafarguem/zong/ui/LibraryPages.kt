@@ -115,7 +115,7 @@ import kotlinx.coroutines.launch
 /** Your songs and your takes, side by side: swipe from one to the other, or tap its name. */
 @Composable private fun Lists(app: Zong, may: May, places: Places, lists: PagerState, scrolls: List<LazyListState>) = Column(Modifier.fillMaxSize()) {
     val scope = rememberCoroutineScope()
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files -> if (files.isNotEmpty()) { app.adder.add(files); may.telling() } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files -> if (files.isNotEmpty()) app.adder.add(files) }
     val at by remember { derivedStateOf { lists.currentPage + lists.currentPageOffsetFraction } }
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = EDGE), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
         for ((page, name) in listOf("Songs", "Takes").withIndex()) Box(Modifier.fillMaxHeight().tap { scope.launch { lists.animateScrollToPage(page) } }, Alignment.Center) {
@@ -188,7 +188,8 @@ import kotlinx.coroutines.launch
     } }
     Returning(scroll, { shown ->
         Back { places.song = null }
-        Text(song.title, Type.name, modifier = Modifier.graphicsLayer { alpha = shown(); translationY = (1 - shown()) * 16.dp.toPx() }, lines = 1)
+        Text(song.title, Type.name, modifier = Modifier.weight(1f).graphicsLayer { alpha = shown(); translationY = (1 - shown()) * 16.dp.toPx() }, lines = 1)
+        IconButton(Icons.Pencil, "Edit", Modifier.offset(x = 11.dp), size = 22.dp) { places.editing = song.title }
     }, { past }) { LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(top = BAR)) {
         item {
             Column(Modifier.padding(horizontal = EDGE)) {

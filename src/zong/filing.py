@@ -7,7 +7,7 @@ import queue
 import threading
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import IO
@@ -302,6 +302,7 @@ class Sent:
     ranked: list[tuple[str, float]] = field(default_factory=list)
     candidates: list[genius.Candidate] | None = None
     options: list[tuple[Choice, str, str]] | None = None  # once it's asked
+    renamed: int = 0  # how many songs had been, when it was begun: one may be meanwhile
 
     @property
     def id(self) -> str:
@@ -324,6 +325,7 @@ class Found:
     ranked: list[tuple[str, float]] = field(default_factory=list)
     candidates: list[genius.Candidate] | None = None  # which may make it clear, without asking Genius again
     options: list[tuple[Choice, str, str]] | None = None  # once it's asked
+    renamed: int = 0  # how many songs had been, when it was begun: one may be meanwhile
 
 
 class _Takes(queue.Queue):
@@ -393,6 +395,7 @@ def file_sent(raw: Path | Sent, songs: Library, settings: config.Config, session
     take, filing, first = sent.id, sent.filing, sent.heard is None
     if first:
         try:
+            sent.renamed = len(songs.renamed())
             sent.raw.rename(filing)
         except FileNotFoundError:
             if session.status(take):  # not deleted
@@ -426,7 +429,7 @@ def file_sent(raw: Path | Sent, songs: Library, settings: config.Config, session
                 return False
             choice = choice or _ask(sent, songs, session, listener)
         go_on()
-        filed = save(sent.heard, choice, songs, listener, lib.fingerprint(filing), note)
+        filed = save(sent.heard, _now(choice, sent, songs), songs, listener, lib.fingerprint(filing), note)
     except phone.Woken:
         later = True
         return False
@@ -483,11 +486,18 @@ def _asked(take: Sent | Found, session: phone.Session, songs: Library) -> Choice
             else Choice(None) if "unsorted" in answer else choice_named(answer["name"], songs, answer.get("artist")))
 
 
+def _now(choice: Choice, take: Sent | Found, songs: Library) -> Choice:
+    """The same song, by the name it was given since the take was begun."""
+    return replace(choice, song=choice.song and songs.since(take.renamed, choice.song))
+
+
 def file_found(found: Found, songs: Library, settings: config.Config, session: phone.Session, language: str | None,
                listener: Listener, others: Callable[[], bool] = lambda: False) -> bool:
     """File a recording you already have. False if its song isn't clear, or while it's asked if there are `others` to file:
     it's to be given again."""
     first, go_on = found.heard is None, _wanted(session, found.id)
+    if first:
+        found.renamed = len(songs.renamed())
     if found.options is None:
         session.update(found.id, status="filing")
     try:
@@ -509,7 +519,7 @@ def file_found(found: Found, songs: Library, settings: config.Config, session: p
             songs.remember_skipped(found.source, found.path, "you skipped it")
             session.update(found.id, status="skipped")
         else:
-            filed = save(found.heard, choice, songs, listener, found.source)
+            filed = save(found.heard, _now(choice, found, songs), songs, listener, found.source)
             session.update(found.id, status="filed", path=str(filed.path),
                            result=report(filed, config.marks_now(settings)))
     except phone.Woken:

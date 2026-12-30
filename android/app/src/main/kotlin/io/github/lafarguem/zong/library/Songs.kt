@@ -97,9 +97,12 @@ class Songs(private val folder: File, private val heard: File, private val later
 
     private fun fileOf(take: JSONObject) = take.text("file") ?: "${take.getString("recorded")}/${take.getInt("number")}"
 
+    /** What a song can be called: its name is a folder's on the Mac. */
+    fun cleaned(name: String) = name.replace(Regex("[/:\\\\]"), "-").trim { it.isWhitespace() || it == '.' }.replace(Regex("\\s+"), " ")
+
     /** One of your songs, however its name is typed, or a new one. */
     fun named(name: String): String {
-        val new = name.replace(Regex("[/:\\\\]"), "-").trim { it.isWhitespace() || it == '.' }.replace(Regex("\\s+"), " ")  // it names a folder on the Mac
+        val new = cleaned(name)
         return all.find { it.title.equals(new, ignoreCase = true) }?.title ?: new
     }
 
@@ -118,8 +121,40 @@ class Songs(private val folder: File, private val heard: File, private val later
     private fun known(title: String) = runCatching { JSONObject(place(title).resolve("known.json").readText()) }.getOrNull()
 
     /** Who sings it, if that's known. Waits. */
-    fun artist(title: String): String? = originals.place(title).resolve("artist").takeIf(File::exists)?.readText() ?: known(title)?.text("artist") ?:
-        takes.all.filter { it.song == title && it.state == State.Filed }.firstNotNullOfOrNull(takes::artist)
+    fun artist(title: String): String? = (originals.place(title).resolve("artist").takeIf(File::exists)?.readText() ?: known(title)?.text("artist") ?:
+        filed(title).firstNotNullOfOrNull(takes::artist))?.ifEmpty { null }
+
+    private fun filed(title: String) = takes.all.filter { it.song == title && it.state == State.Filed }
+
+    /** You say who does: "" if that's not known. */
+    fun setArtist(title: String, artist: String) {
+        originals.coming(title)?.let { originals.put(it.copy(artist = artist.ifEmpty { null })) }
+        if (title in originals.kept) originals.place(title).resolve("artist").replace(artist)
+        known(title)?.let { place(title).resolve("known.json").replace(it.put("artist", artist).toString()) }
+        for (take in filed(title)) takes.setArtist(take, artist)
+    }
+
+    /** Whether nothing has come from the Mac yet. */
+    val none get() = known.length() == 0
+
+    private var renames = 0  // what was being got from the Mac when one was renamed isn't kept: it's by its former name
+
+    /** A song is called `name` from now on, here: all there is of it goes with it. */
+    @Synchronized fun renamed(title: String, name: String) {
+        takes.renamed(title, name)
+        originals.renamed(title, name)
+        val song = theirs.find { it.title == title } ?: return
+        if (theirs.any { it.title == name }) return  // the Mac's: the former one goes once it's refreshed
+        renames++
+        for (take in song.takes) recording(take).renameTo(recording(take.copy(song = name)))
+        place(name).deleteRecursively()
+        place(title).renameTo(place(name))
+        val about = song.original?.copy(title = name)
+        if (about != null) place(name).resolve("about.json").replace(about.json().toString())
+        known.objects().find { it.getString("title") == title }?.put("title", name)
+        list.replace(known.toString())
+        theirs = theirs.map { if (it.title == title) Song(name, it.takes.map { take -> take.copy(song = name) }, about) else it }
+    }
 
     /** Its original, wherever it was set. Waits. */
     fun original(title: String): Original? = Original.of(title, if (title in originals.kept) originals.place(title) else place(title))
@@ -159,18 +194,22 @@ class Songs(private val folder: File, private val heard: File, private val later
 
     /** Brings what's changed on the Mac here, song by song: `going` is told how many are done, of how many. Whether something had. Waits. */
     fun refresh(mac: Mac, going: (Int, Int) -> Unit, main: (() -> Unit) -> Unit): Boolean {
+        val since = synchronized(this) { renames }
         val listed = mac.json("/library").getJSONArray("songs").objects()
         val before = known.objects().associateBy { it.getString("title") }
         fun as_of(entry: JSONObject?, name: String) = entry?.opt(name)?.toString()
         val changed = listed.filter { !place(it.getString("title")).run { resolve("known.json").exists() && resolve("about.json").exists() == it.getBoolean("original") } || before[it.getString("title")]?.toString() != it.toString() }
         if (changed.isEmpty() && before.size == listed.size) return false
         val now = before.toMutableMap()
-        fun keep() {
+        /** False if a song was renamed meanwhile: it's all looked at again the next time. */
+        fun keep(): Boolean = synchronized(this) {
+            if (renames != since || later.edits) return false
             val entries = JSONArray(listed.mapNotNull { now[it.getString("title")] })
             list.replace(entries.toString())
             known = entries
             val songs = songs()
-            main { theirs = songs.map { song -> song.copy(takes = song.takes.filter { !later.deletes(song.title, it.file) }) } }  // since they were read
+            main { theirs = (if (renames == since) songs else songs()).map { song -> song.copy(takes = song.takes.filter { !later.deletes(song.title, it.file) }) } }  // since they were read
+            true
         }
         for ((done, entry) in changed.withIndex()) {
             going(done, changed.size)
@@ -188,11 +227,10 @@ class Songs(private val folder: File, private val heard: File, private val later
             } catch (_: Refused) { continue }  // it's gone meanwhile: it's asked again the next time
             if (!entry.getBoolean("original")) clearOriginal(place)
             now[title] = entry
-            keep()
+            if (!keep()) return true
         }
         val titles = listed.map { hashed(it.getString("title")) }.toSet()
-        folder.listFiles().orEmpty().filter { it.isDirectory && it.name !in titles }.forEach(File::deleteRecursively)
-        keep()
+        synchronized(this) { if (keep()) folder.listFiles().orEmpty().filter { it.isDirectory && it.name !in titles }.forEach(File::deleteRecursively) }
         return true
     }
 

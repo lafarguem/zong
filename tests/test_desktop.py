@@ -16,7 +16,7 @@ import pytest
 from conftest import SONGS, add_take, hearing, mishear, recording, sheet
 from test_melody import LINES, sing
 
-from zong import along, audio, config, desktop, filing, isolate, library, models, originals, recorder, rmvpe, shelf, songsterr, youtube
+from zong import along, audio, config, desktop, filing, isolate, library, models, originals, phone, recorder, rmvpe, shelf, songsterr, youtube
 from zong.library import Note
 from zong.listener import Listener
 from zong.rating import Metrics
@@ -1139,3 +1139,27 @@ def test_a_microphone_lost_is_said_and_the_take_kept(app, zong, monkeypatch):
     app.do({"do": "record"})
     app.window.wait(lambda: app.window.status() == "question")
     assert "What came before is kept" in app.window.last("error")["text"]
+
+
+def test_a_song_is_given_another_name_and_what_goes_on_with_it_follows(harbor, zong):
+    window = harbor.window
+    harbor.do({"do": "song", "title": "Harbor Lights"})
+    window.wait(lambda: window.last("song"))
+    [take] = window.last("song")["takes"]
+    harbor.do({"do": "delete-take", "title": "Harbor Lights", "file": take["file"]})
+    window.wait(lambda: (window.last("gone") or {}).get("text"))
+    harbor.do({"do": "undo"})
+    harbor.do({"do": "edit-song", "title": "Harbor Lights", "name": "Low Water", "artist": "The Tide"})
+    window.wait(lambda: window.last("renamed") and window.last("song")["title"] == "Low Water")
+    shown = window.last("song")
+    assert shown["artist"] == "The Tide" and [one["file"] for one in shown["takes"]] == [take["file"]]
+    assert list(zong.library.songs()) == ["Low Water"] and harbor._open == "Low Water"
+
+    harbor._referring.add("Low Water")
+    harbor.do({"do": "edit-song", "title": "Low Water", "name": "Else", "artist": ""})
+    window.wait(lambda: "still being set" in (window.last("error") or {}).get("text", ""))
+    with pytest.raises(phone.Busy):  # and to the phone, whose request waits for the answer
+        harbor._edit_for_phone("Low Water", "Else", "", "a")
+    harbor._referring.clear()
+    harbor._edit_for_phone("Low Water", "Else", "", "a")
+    assert list(zong.library.songs()) == ["Else"] and zong.library.renamed()[-1]["id"] == "a"

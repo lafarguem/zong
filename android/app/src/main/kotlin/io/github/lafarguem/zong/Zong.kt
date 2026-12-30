@@ -89,6 +89,11 @@ class Zong : Application() {
         singing.starting = background::stop
         tuner.starting = background::pause
         replaying = Replaying(this, songs, models, listener, background) { sync.mac?.takeIf { sync.there } }
+        sync.held = ::held
+        sync.renaming = { title, name ->
+            if (background.played?.name == title) background.stop()  // its recording won't be where it was
+            following(title, name)
+        }
         sorter.alone = { !sync.there }
         preparer.starting = undo::settle
         preparer.replaced = undo::replace
@@ -99,6 +104,21 @@ class Zong : Application() {
         }
         recorder.end = singing::finish
         recorder.kept = { sync.recorded() }
+    }
+
+    var following: (String, String) -> Unit = { _, _ -> }  // what's on the screen, as a song is called something else
+
+    private fun held(title: String) = preparer.busy(title) || singing.title == title
+
+    /** Gives a song another name, and says who sings it. Why it can't be, if so. */
+    fun edit(title: String, name: String, artist: String): String? {
+        val now = songs.cleaned(name)
+        if (now.isEmpty() || now.equals("Unsorted", ignoreCase = true)) return "A song can't be called that."
+        songs.all.find { it.title != title && it.title.equals(now, ignoreCase = true) }?.let { return "You already have “${it.title}”." }
+        if (held(title)) return "Zong is still working on it. Try again once that's done."
+        undo.settle()
+        sync.edit(title, now, artist.trim())
+        return null
     }
 
     // What's deleted: each can be undone for a while
