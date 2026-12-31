@@ -17,7 +17,7 @@ import java.net.URL
 
 private const val API = "https://www.songsterr.com/api"
 private val PLACES = listOf("https://dqsljvtekg760.cloudfront.net", "https://d3d3l6a6rcgkaf.cloudfront.net")  // where the tabs are
-private const val MOST = 3  // tabs of a song that are tried
+private const val MOST = 5  // tabs of a song that are tried
 
 fun read(link: String): String {
     val connection = URL(link).openConnection() as HttpURLConnection

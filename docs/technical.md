@@ -251,7 +251,8 @@ not the recording. Nothing is recorded.
   With a tab of the song that has its melody, the picture shows the notes the tab writes instead, as blocks (what
   the singer sings stays, as a thin faint line over them), and you're set against those:
   `zong original harbor --songsterr` looks the song up on Songsterr by its name and artist, then by its name
-  alone (a cover's tab may have the melody where the artist's own doesn't), and downloads its
+  alone (a cover's tab may have the melody where the artist's own doesn't), its artist's tabs under a close title too if they
+  have a voice ("Les Champs-Elysées complet" for "Aux Champs-Élysées"), and downloads its
   tab's tracks from Songsterr's CDN. If Songsterr doesn't answer, has no tab under that name, or none with the
   melody, it opens a page on your Mac that waits for a tab you pick: open the song's
   tab on songsterr.com and click the **To Zong** bookmark (the first time, drag it to your bookmarks bar from
