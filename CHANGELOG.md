@@ -7,6 +7,7 @@ What each version brings, to you. `packaging/release.sh` puts a version's part o
 - **Share a take,** on the Mac and the phone: from the take, to any app, as a file that plays anywhere. It doesn't say how the take rated, or what
   was heard in it.
 - **Show a take in Finder,** on the Mac.
+- **Change a song's name and its original artist,** on the Mac and the phone. What you change on one is changed on the other.
 - **Lyrics are the right singer's, and on time,** when the song also goes by another title, or was covered: "Aux Champs-Élysées" got a cover's, shown up
   to 10 s late.
 - **More tabs are found on Songsterr,** as the singer's under a close title, and one with the voice comes before one with only a guitar.
