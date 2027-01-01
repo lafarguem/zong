@@ -19,6 +19,9 @@ fun lyricsOf(title: String, artist: String?): List<Sheet> = found("track_name=${
 /** The lyrics of the songs whose title, artist or album has what's typed. */
 fun lyricsFor(typed: String): List<Sheet> = found("q=${Uri.encode(typed)}")
 
+/** For when there are none of that title by that artist: theirs whose title or album is about that, then others' of that title. */
+fun lyricsNear(title: String, artist: String): List<Sheet> = lyricsFor("$artist $title") + lyricsOf(title, null)
+
 /** The songs it may be the start of the name of. */
 fun songsNamed(typed: String): List<Named> {
     fun ask(what: String) = read("$API?q=${Uri.encode(what)}")

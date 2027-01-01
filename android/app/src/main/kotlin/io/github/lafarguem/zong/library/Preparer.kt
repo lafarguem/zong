@@ -160,7 +160,7 @@ class Preparer(private val app: Application, private val originals: Originals, p
 
     /** The likeliest of the lyrics LRCLIB has. Null if it has none of that recording. */
     private fun lyrics(title: String, artist: String?, original: Original): Sheet? =
-        original.likeliest(lyricsOf(title, artist)) ?: artist?.let { original.likeliest(lyricsOf(title, null)) }  // maybe written another way there
+        original.likeliest(lyricsOf(title, artist), artist) ?: artist?.let { original.likeliest(lyricsNear(title, it), it) }  // maybe written another way there, or called something else
 
     private inline fun quietly(what: () -> Unit) { try { what() } catch (_: IOException) {} catch (_: JSONException) {} catch (_: Unusable) {} }
 

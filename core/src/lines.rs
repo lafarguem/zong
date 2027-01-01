@@ -27,6 +27,9 @@ const STEP: f64 = 0.25; // …this long
 const CUT: f64 = 8.0;
 const DRIFT: f64 = 0.15; // …and this, to have slid by a step
 const PLACED: f64 = 0.35; // of the lines, how many must be heard where they're said to be, for that to be believed
+// …and how many of the words found without those times must still be with them: they'd be another recording's, a cover's say. On 10 songs,
+// with their own, 95% or more were; with a cover's, 66%, and a verse was shown 9 s late.
+const STILL_HEARD: f64 = 0.85;
 const LINE_REST: f64 = 1.5; // a rest this long (s) between a tab's words ends a line
 const I_REST: f64 = 0.15; // …and one this long before an "I" does, a few words in
 
@@ -171,9 +174,7 @@ pub fn written_lines(text: Vec<String>, since: Vec<Option<f64>>, heard: &Heard, 
     let theirs: Vec<Written> = text.iter().enumerate().flat_map(|(line, text)| words(text).into_iter().map(move |word| Written { word, line })).collect();
     let tab: Vec<Noted> = sung.iter().map(|tab| Noted { word: words(&tab.text).concat(), tab }).filter(|noted| !noted.word.is_empty()).collect();
     let written: Vec<&str> = theirs.iter().map(|w| w.word.as_str()).collect();
-    let starts = Starts::of(&theirs, &since, heard);
-    let was_heard =
-        same_words(&written, &heard.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), |i, j| starts.fits(theirs[i].line, heard.words[j].start));
+    let (starts, was_heard) = as_heard(&theirs, &since, heard);
     let on_notes = same_words(&written, &tab.iter().map(|w| w.word.as_str()).collect::<Vec<_>>(), |i, j| starts.fits(theirs[i].line, tab[j].tab.start));
     let enough = |pairs: &[(usize, usize)], of: usize| of > 0 && pairs.len() as f64 >= MIN_HEARD * of as f64;
     if !enough(&was_heard, heard.words.len()) && !enough(&on_notes, tab.len()) {
@@ -198,9 +199,7 @@ pub fn written_lines(text: Vec<String>, since: Vec<Option<f64>>, heard: &Heard, 
 #[uniffi::export]
 pub fn as_written(text: Vec<String>, since: Vec<Option<f64>>, heard: &Heard) -> Heard {
     let theirs: Vec<Written> = text.iter().enumerate().flat_map(|(line, text)| words(text).into_iter().map(move |word| Written { word, line })).collect();
-    let starts = Starts::of(&theirs, &since, heard);
-    let texts = (theirs.iter().map(|w| w.word.as_str()).collect::<Vec<_>>(), heard.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>());
-    let pairs = same_words(&texts.0, &texts.1, |i, j| starts.fits(theirs[i].line, heard.words[j].start));
+    let (starts, pairs) = as_heard(&theirs, &since, heard);
     if pairs.is_empty() || (pairs.len() as f64) < MIN_HEARD * heard.words.len() as f64 {
         return heard.clone();
     }
@@ -236,6 +235,23 @@ pub fn as_written(text: Vec<String>, since: Vec<Option<f64>>, heard: &Heard) -> 
     }
     let words = heard.words.iter().zip(places).map(|(word, i)| HeardWord { line: theirs[i].line as u32, ..word.clone() }).collect();
     Heard { lines: text, words, ..heard.clone() }
+}
+
+/// When each line starts, and which written word each heard one is. The times the lyrics give are only gone by if the words are heard
+/// about then.
+fn as_heard(theirs: &[Written], since: &[Option<f64>], heard: &Heard) -> (Starts, Vec<(usize, usize)>) {
+    let texts = (theirs.iter().map(|w| w.word.as_str()).collect::<Vec<_>>(), heard.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>());
+    let pairs = |starts: &Starts| same_words(&texts.0, &texts.1, |i, j| starts.fits(theirs[i].line, heard.words[j].start));
+    let starts = Starts::of(theirs, since, heard);
+    let found = pairs(&starts);
+    if starts.known() {
+        let unknown = Starts(Vec::new());
+        let anywhere = pairs(&unknown);
+        if (found.len() as f64) < STILL_HEARD * anywhere.len() as f64 {
+            return (unknown, anywhere);
+        }
+    }
+    (starts, found)
 }
 
 /// When each line starts, as the lyrics say, but in this recording.
@@ -610,4 +626,42 @@ fn same_words(theirs: &[&str], heard: &[&str], fits: impl Fn(usize, usize) -> f6
     let near = |a: (usize, usize), b: (usize, usize)| b.0 - a.0 <= 3 && b.1 - a.1 <= 3;
     let kept = |k: usize| k > 0 && near(pairs[k - 1], pairs[k]) || k + 1 < pairs.len() && near(pairs[k], pairs[k + 1]);
     (0..pairs.len()).filter(|&k| kept(k)).map(|k| pairs[k]).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LINES: [&str; 6] = [
+        "The harbor lights are low",
+        "And every boat is sleeping",
+        "Tomorrow brings another wind",
+        "Gravel under empty wheels",
+        "Someone left the radio on",
+        "Nobody remembers why",
+    ];
+
+    /// Those lines, each starting then, two words a second.
+    fn sung(starts: &[f64]) -> Heard {
+        let said = LINES.iter().zip(starts).enumerate().flat_map(|(n, (line, start))| {
+            words(line).into_iter().enumerate().map(move |(k, text)| {
+                let start = start + 0.5 * k as f64;
+                HeardWord { text, start, end: start + 0.4, line: n as u32 }
+            })
+        });
+        Heard { lines: LINES.map(String::from).to_vec(), words: said.collect(), notes: Vec::new(), chords: None }
+    }
+
+    fn starts(since: &[f64], heard: &Heard) -> Vec<f64> {
+        let lines = written_lines(LINES.map(String::from).to_vec(), since.iter().copied().map(Some).collect(), heard, Vec::new()).unwrap();
+        lines.iter().map(|line| line.start).collect()
+    }
+
+    #[test]
+    fn another_recordings_times_dont_move_what_is_heard() {
+        let here = [10.0, 14.0, 18.0, 22.0, 40.0, 44.0];
+        let heard = sung(&here);
+        assert_eq!(starts(&here.map(|start| start + 7.0), &heard), here); // the same recording, with a longer start
+        assert_eq!(starts(&[10.0, 14.0, 18.0, 31.0, 49.0, 44.0 + 9.0], &heard), here); // a cover, with a longer break
+    }
 }

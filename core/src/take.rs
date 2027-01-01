@@ -11,7 +11,7 @@ use crate::{
     lyrics::Said,
     mel::{BANDS, HOP as MOMENT, Mel, RATE as VOICE_RATE},
     melody::Note,
-    rating::{self, HOP, median, own_tuning, stretches},
+    rating::{self, HOP, aloud, median, own_tuning, stretches},
     sound::{Resampler, bytes, floats},
     wav::{Failed, Frames, Wav, mixed, samples, sides},
 };
@@ -155,6 +155,17 @@ impl Listening {
             let (cents, sure) = peak(likely);
             (cents - 1200.0 * 44f64.log2(), sure)
         }));
+    }
+
+    /// Leaves out of its pitch what's read where its voice is silent (aloud()): for a song's original, once separated and read.
+    pub fn hush(&self) {
+        let mut pitch = self.pitch.lock().unwrap();
+        let voiced: Vec<bool> = pitch.iter().map(|(_, sure)| *sure > SURE).collect();
+        for ((_, sure), sung) in pitch.iter_mut().zip(aloud(&self.voice.lock().unwrap(), RATE, &voiced)) {
+            if !sung {
+                *sure = sure.min(SURE);
+            }
+        }
     }
 
     /// What it all makes, with the lines `said` in the voice.

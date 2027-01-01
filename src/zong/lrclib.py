@@ -45,6 +45,11 @@ def search(typed: str) -> list[zong_core.Sheet]:
     return _read(_ask(q=typed))
 
 
+def near(title: str, artist: str) -> list[zong_core.Sheet]:
+    """For when it has none of that title by that artist: theirs whose title or album is about that, then others' of that title."""
+    return [*search(f"{artist} {title}"), *of(title, None)]
+
+
 def named(typed: str) -> list[zong_core.Named]:
     """The songs it may be the start of the name of."""
     answers = [_ask(q=typed)]

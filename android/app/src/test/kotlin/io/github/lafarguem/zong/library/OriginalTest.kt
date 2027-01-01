@@ -31,8 +31,8 @@ class OriginalTest {
 
     @Test fun `the lyrics are those of what's sung, however many there are`() {
         val found = read(sheet("Something else entirely", "With nothing in common", "Whatever it says", "Nobody sang any", id = 2), right)
-        assertEquals("1", original().likeliest(found)!!.id.toString())
-        assertNull(original().likeliest(found.take(1)))
+        assertEquals("1", original().likeliest(found, null)!!.id.toString())
+        assertNull(original().likeliest(found.take(1), null))
     }
 
     @Test fun `they're written as the Mac writes them`() {

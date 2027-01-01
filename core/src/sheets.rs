@@ -10,6 +10,9 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 const SAME_LENGTH: f64 = 3.0; // seconds: recordings that close in length are taken for the same one
+const MOSTLY: f64 = 0.7; // how alike the words heard and those of its singer's lyrics must be, for these to be its own under another title
+const BY_ITS_SINGER: f64 = 0.1; // …what being by its singer counts for: a cover's words are often the same, but not when they're sung
+const OTHERWISE_NAMED: f64 = 0.03; // …and what another title costs
 const FEWEST_IN_COMMON: f64 = 0.35; // of the words heard in a recording, for lyrics to be its own
 
 /// A song's lyrics, someone's writing of them.
@@ -94,9 +97,11 @@ fn clock(time: &str) -> Option<f64> {
 }
 
 /// Which of them are a recording's: those with the most of what's heard in it, and the least of what isn't. Among those as good,
-/// the ones that say when their lines are sung, in a recording as long. None if none are.
+/// the ones by its `artist`, if that's known, and that say when their lines are sung, in a recording as long. Its artist's may have
+/// another title, if they're clearly what's heard: "Les Champs-Élysées" is also called "Aux Champs-Élysées". None if none are.
 #[uniffi::export]
-pub fn best_sheet(sheets: Vec<Sheet>, title: &str, heard: &Heard, seconds: f64) -> Option<u32> {
+pub fn best_sheet(sheets: Vec<Sheet>, title: &str, artist: Option<String>, heard: &Heard, seconds: f64) -> Option<u32> {
+    let singer = artist.map(|artist| words(&artist)).filter(|artist| !artist.is_empty());
     let sung: Vec<&str> = heard.words.iter().map(|word| word.text.as_str()).collect();
     let score = |sheet: &Sheet| {
         let written: Vec<String> = sheet.text.iter().flat_map(|line| words(line)).collect();
@@ -106,12 +111,21 @@ pub fn best_sheet(sheets: Vec<Sheet>, title: &str, heard: &Heard, seconds: f64) 
             return None;
         }
         let alike = 2.0 * common as f64 / (sung.len() + written.len()) as f64;
+        // Maybe among others, or said twice: "The Tide & Someone".
+        let theirs = singer.as_ref().is_some_and(|singer| words(&sheet.artist).windows(singer.len()).any(|name| name == singer));
+        let named = same_title(&sheet.title, title);
+        if !(named || theirs && alike >= MOSTLY) {
+            return None;
+        }
         let timed = !sheet.since.is_empty();
         let as_long = (sheet.seconds - seconds).abs() <= SAME_LENGTH;
-        Some(alike + if timed { 0.05 } else { 0.0 } + if timed && as_long { 0.05 } else { 0.0 })
+        Some(
+            alike + if theirs { BY_ITS_SINGER } else { 0.0 } - if named { 0.0 } else { OTHERWISE_NAMED }
+                + if timed { 0.05 } else { 0.0 }
+                + if timed && as_long { 0.05 } else { 0.0 },
+        )
     };
-    let ours = sheets.iter().enumerate().filter(|(_, sheet)| same_title(&sheet.title, title));
-    let scored = ours.filter_map(|(i, sheet)| Some((i, score(sheet)?)));
+    let scored = sheets.iter().enumerate().filter_map(|(i, sheet)| Some((i, score(sheet)?)));
     // The first of those as good: LRCLIB's likeliest.
     scored.reduce(|best, other| if other.1 > best.1 + 0.005 { other } else { best }).map(|(i, _)| i as u32)
 }
@@ -241,11 +255,31 @@ mod tests {
     fn a_recording_gets_its_own_lyrics() {
         let found = sheets(ANSWER).unwrap();
         let sung = hearing("the harbor lights are low and I'm going home");
-        assert_eq!(best_sheet(found.clone(), "Harbor Lights", &sung, 61.0), Some(0));
-        assert_eq!(best_sheet(found[1..].to_vec(), "harbor lights", &sung, 61.0), Some(0));
-        assert_eq!(best_sheet(found.clone(), "Harbor Lights", &hearing("something else entirely that nobody sings here"), 60.0), Some(2));
-        assert_eq!(best_sheet(found.clone(), "Harbor Lights", &hearing("not one of these at all"), 60.0), None);
-        assert_eq!(best_sheet(found, "Gravel Road", &sung, 60.0), None);
+        assert_eq!(best_sheet(found.clone(), "Harbor Lights", None, &sung, 61.0), Some(0));
+        assert_eq!(best_sheet(found[1..].to_vec(), "harbor lights", None, &sung, 61.0), Some(0));
+        assert_eq!(best_sheet(found.clone(), "Harbor Lights", None, &hearing("something else entirely that nobody sings here"), 60.0), Some(2));
+        assert_eq!(best_sheet(found.clone(), "Harbor Lights", None, &hearing("not one of these at all"), 60.0), None);
+        assert_eq!(best_sheet(found, "Gravel Road", None, &sung, 60.0), None);
+    }
+
+    #[test]
+    fn its_singers_lyrics_come_before_a_covers_even_under_another_title() {
+        let sheet = |id, title: &str, artist: &str| Sheet {
+            id,
+            title: title.into(),
+            artist: artist.into(),
+            album: None,
+            seconds: 60.0,
+            text: lines(&["The harbor lights are low", "And I'm going home"]),
+            since: vec![Some(10.0), Some(15.5)],
+        };
+        let found = vec![sheet(1, "Harbor Lights", "Coverers"), sheet(2, "The Harbor Lights", "The Tide")];
+        let best = |artist: Option<&str>, heard: &str| best_sheet(found.clone(), "Harbor Lights", artist.map(Into::into), &hearing(heard), 60.0);
+        assert_eq!(best(Some("the tide"), "the harbor lights are low and I'm going home"), Some(1));
+        let duet = vec![sheet(1, "The Harbor Lights", "The Tide"), sheet(2, "Harbor Lights", "The Tide & Someone")];
+        assert_eq!(best_sheet(duet, "Harbor Lights", Some("The Tide".into()), &hearing("the harbor lights are low and I'm going home"), 60.0), Some(1));
+        assert_eq!(best(None, "the harbor lights are low and I'm going home"), Some(0)); // another title may be another song
+        assert_eq!(best(Some("The Tide"), "the harbor lights are low tonight but nobody ever comes to see"), Some(0)); // not clearly the same
     }
 
     #[test]

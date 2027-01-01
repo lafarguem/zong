@@ -962,7 +962,7 @@ class App:
     def _lyrics(self, title: str, typed: str | None = None) -> None:
         artist = self.songs.artist(title)
         try:
-            found = lrclib.search(typed) if typed else lrclib.of(title, artist) or lrclib.of(title, None)
+            found = lrclib.search(typed) if typed else lrclib.of(title, artist) or (lrclib.near(title, artist) if artist else [])
         except lrclib.LrclibError as e:
             return self._unset(title, f"{e}.")
         self._sheets[title] = found

@@ -466,6 +466,19 @@ def shouted(lines):
     return [line.upper() + "!" for line in lines]
 
 
+def test_its_singers_lyrics_are_found_under_another_title_rather_than_a_covers(harbor, monkeypatch):
+    from zong import lrclib
+
+    ours, cover = sheet(LINES, id=7, title="The Harbor Lights", artist="The Tide"), sheet(LINES, id=6, artist="Coverers")
+    monkeypatch.setattr(lrclib, "_ask", lambda **asked: json.dumps([ours] if "q" in asked else [] if "artist_name" in asked else [cover]))
+    harbor.library.save_artist("Harbor Lights", "The Tide")
+    set_original(harbor, sing())
+    assert harbor.library.original("Harbor Lights").lyrics["from"].endswith("/7")
+    harbor.library.save_artist("Harbor Lights", "Someone Else")
+    set_original(harbor, sing())
+    assert harbor.library.original("Harbor Lights").lyrics["from"].endswith("/6")
+
+
 def test_singing_along_shows_the_lyrics_lrclib_has_of_the_song(harbor):
     from zong import along
 

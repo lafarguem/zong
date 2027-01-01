@@ -10,6 +10,8 @@ const DRUMS: i64 = 1024; // Songsterr's instrument for a drum kit
 const MOST_TRACKS: usize = 100;
 const MOST_STRINGS: usize = 12;
 const LONGEST: usize = 300; // letters of a title
+const ARTICLES: &str = "a an the au aux la le les un une des das der die el los las il lo gli"; // a title may be written with another, or none
+const MOST_CLOSE: usize = 2; // tabs under a close title that are tried
 const PAGES: &str = "https://www.songsterr.com/";
 
 /// Where Songsterr keeps a song's tab.
@@ -92,25 +94,53 @@ fn strings(tuning: &Value) -> Option<Vec<i32>> {
     notes.iter().map(|note| note.as_i64().filter(|note| (0..=127).contains(note)).map(|note| note as i32)).collect()
 }
 
-/// The songs, of those Songsterr found, that have this very title, accents aside, in its order, this artist's first: the song itself,
-/// and other tabs of it (as written for another instrument, say, which have no voice). Those who send tabs in sometimes write the
-/// title for the artist, and the artist for the title.
+/// The songs, of those Songsterr found, that have this very title, accents aside, in its order: this artist's first, those of
+/// only guitars, bass and drums after the others, as a guitar may follow the melody too, not as closely. Those who send tabs in sometimes write the title for
+/// the artist, and the artist for the title. Between these two, a few of the artist's under a title close to it, that have a voice:
+/// "Les Champs-Elysées complet" for "Aux Champs-Élysées".
 #[uniffi::export]
 pub fn songsterr_found(answer: &str, title: &str, artist: Option<String>) -> Vec<i64> {
     let answer: Value = serde_json::from_str(answer).unwrap_or_default();
     let plain = |text: &str| words(&text.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>());
     let (title, artist) = (plain(title), plain(&artist.unwrap_or_default()));
     let said = |value: &Value| plain(value.as_str().unwrap_or_default());
-    let swapped = |hit: &Value| !artist.is_empty() && said(&hit["artist"]) == title && said(&hit["title"]).windows(artist.len()).any(|part| part == artist);
-    let mut same: Vec<(bool, i64)> = answer
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|hit| said(&hit["title"]) == title || swapped(hit))
-        .filter_map(|hit| Some((said(&hit["artist"]) != artist && !swapped(hit), hit["songId"].as_i64()?)))
-        .collect();
-    same.sort_by_key(|(another, _)| *another);
-    same.into_iter().map(|(_, id)| id).collect()
+    let within = |all: &[String], part: &[String]| !part.is_empty() && all.windows(part.len()).any(|some| some == part);
+    let main = match title.split_first() {
+        Some((first, rest)) if !rest.is_empty() && ARTICLES.split(' ').any(|article| article == first) => rest,
+        _ => &title[..],
+    };
+    let mut close = 0;
+    let mut found: Vec<(u8, i64)> = Vec::new();
+    for hit in answer.as_array().into_iter().flatten() {
+        let Some(id) = hit["songId"].as_i64() else { continue };
+        let (called, by) = (said(&hit["title"]), said(&hit["artist"]));
+        let tracks: Vec<&Value> = hit["tracks"].as_array().into_iter().flatten().collect();
+        let no_voice = !tracks.is_empty() && tracks.iter().all(|track| is_band(track));
+        let theirs = by == artist || by == title && within(&called, &artist);
+        if theirs && (called == title || by == title) {
+            found.push((if no_voice { 2 } else { 0 }, id));
+        } else if called == title {
+            found.push((3, id));
+        } else if !artist.is_empty() && by == artist && tracks.iter().any(|track| is_voice(track)) && within(&called, main) && close < MOST_CLOSE {
+            close += 1;
+            found.push((1, id));
+        }
+    }
+    found.sort_by_key(|(rank, _)| *rank);
+    found.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Whether a track, as a search gives it, is a voice: Songsterr says it in its "hash" ("vocals_M3zmbkor"), whatever its name.
+fn is_voice(track: &Value) -> bool {
+    let says = |key: &str| track[key].as_str().unwrap_or_default().to_lowercase();
+    says("hash").starts_with("vocals") || says("name").contains("vocal")
+}
+
+/// Whether it's a guitar, a bass or drums. What's neither that nor a voice may still be one: a tab whose voice has its singer's name
+/// and a sax's sound is "other_3eZRswXr".
+fn is_band(track: &Value) -> bool {
+    let hash = track["hash"].as_str().unwrap_or_default();
+    ["guitar", "bass", "drums"].iter().any(|part| hash.starts_with(part)) && !is_voice(track)
 }
 
 /// A tab's tracks, from what Songsterr writes of each, as JSON.

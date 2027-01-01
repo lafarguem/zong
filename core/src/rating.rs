@@ -4,6 +4,9 @@ pub const HOP: f64 = 0.01; // seconds from one reading of the pitch to the next
 const STEADY: f64 = 1500.0; // cents a second: slides between notes are faster, vibrato isn't
 const HELD: f64 = 0.2; // seconds a note is held for its pitch to be rated
 const FEWEST_NOTES: usize = 10;
+const AROUND: f64 = 0.15; // seconds before and after a moment that its loudness is judged on
+const LOUD: f64 = 0.9; // how loud a voice gets: this share of its moments are under it…
+const SILENT: f64 = 25.0; // …and how far under that (dB) nobody sings
 const MAJOR: [f64; 7] = [0.0, 2.0, 4.0, 5.0, 7.0, 9.0, 11.0];
 
 pub fn median(values: &[f64]) -> f64 {
@@ -53,6 +56,34 @@ pub fn stretches(cents: &[f64], voiced: &[bool], seconds: f64) -> Vec<(usize, us
         start = end;
     }
     found
+}
+
+/// Which of the moments `voiced` are sung, by how loud the `voice` is once separated from the instruments: the pitch is read in the
+/// recording whole, where an instrument playing the melody while nobody sings is taken for a voice.
+pub fn aloud(voice: &[f32], rate: usize, voiced: &[bool]) -> Vec<bool> {
+    let mut sums = vec![0.0];
+    let mut sum = 0.0;
+    for x in voice {
+        sum += f64::from(*x).powi(2);
+        sums.push(sum);
+    }
+    let at = |seconds: f64| ((seconds.max(0.0) * rate as f64) as usize).min(voice.len());
+    let power = |i: usize| {
+        let (from, to) = (at(i as f64 * HOP - AROUND), at(i as f64 * HOP + AROUND));
+        (sums[to] - sums[from]) / (to - from).max(1) as f64
+    };
+    let powers: Vec<f64> = (0..voiced.len()).map(power).collect();
+    let mut sung: Vec<f64> = powers.iter().zip(voiced).filter(|(_, voiced)| **voiced).map(|(power, _)| *power).collect();
+    sung.sort_by(f64::total_cmp);
+    let Some(loud) = sung.get((sung.len() as f64 * LOUD) as usize) else { return voiced.to_vec() };
+    let least = loud * 10f64.powf(-SILENT / 10.0);
+    powers.iter().zip(voiced).map(|(power, voiced)| *voiced && *power >= least).collect()
+}
+
+/// The same, for a `voice` in 32-bit floats, as bytes.
+#[uniffi::export]
+pub fn sung_aloud(voice: &[u8], rate: u32, voiced: &[bool]) -> Vec<bool> {
+    aloud(&crate::sound::floats(voice), rate as usize, voiced)
 }
 
 /// Each moment as the median of the 11 around it.
@@ -176,4 +207,31 @@ pub fn scores(pitch: Option<f64>, tempo: Option<f64>, melody: Option<f64>, marks
     let counted = [(pitch, weight), (timing, 1.0 - weight)].into_iter().filter_map(|(score, weight)| Some((score?, weight)).filter(|_| weight > 0.0));
     let (sum, total) = counted.fold((0.0, 0.0), |(sum, total), (score, weight)| (sum + score * weight, total + weight));
     Scores { overall: (total > 0.0).then(|| sum / total), pitch, timing }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_read_where_the_voice_is_silent_isnt_sung() {
+        let rate = 1000;
+        let voice: Vec<f32> = (0..6 * rate)
+            .map(|i| {
+                if i < 2 * rate {
+                    0.3
+                } else if i < 4 * rate {
+                    0.001
+                } else {
+                    0.05
+                }
+            })
+            .collect(); // loud, silent, soft
+        let mut voiced = vec![true; 600];
+        voiced[50] = false;
+        let sung = aloud(&voice, rate, &voiced);
+        assert!(!sung[50] && sung[100] && !sung[300] && sung[500]);
+        assert_eq!(aloud(&voice, rate, &[false; 600]), [false; 600]);
+        assert_eq!(aloud(&[], rate, &[true; 3]), [true; 3]);
+    }
 }

@@ -23,7 +23,7 @@ set so that professional recordings score 8-10.
 """
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
@@ -97,6 +97,13 @@ def pitch_track(stems: Stems) -> Track:
 
     f0, confidence = rmvpe.pitch(stems.mix_16k())
     return Track(f0, confidence, stems.instrument.tuning(), rmvpe.HOP_SECONDS)
+
+
+def sung_aloud(track: Track, stems: Stems) -> Track:
+    """The same, without what's read where the separated voice is silent: an instrument playing the melody of a song's original while
+    nobody sings is taken for a voice (zong_core.aloud()). On 11 originals, that was up to 25 s of the 37 s read."""
+    sung = zong_core.sung_aloud(stems.vocals.astype("<f4").tobytes(), stems.rate, track.voiced.tolist())
+    return replace(track, confidence=np.where(sung, track.confidence, 0.0))
 
 
 def analyze(stems: Stems, track: Track | None = None) -> Metrics:

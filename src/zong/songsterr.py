@@ -69,9 +69,9 @@ def _ask(path: str, timeout: float = 15):
         raise TabError(f"Songsterr couldn't be reached ({getattr(e, 'reason', e)})") from None
 
 
-def find(title: str, artist: str | None = None, limit: int = 3) -> list[int]:
+def find(title: str, artist: str | None = None, limit: int = 5) -> list[int]:
     """The songs Songsterr has tabs of under this very title, as it ranks them, this artist's first: the song
-    itself, and other tabs of it (as written for another instrument, say, which have no voice). Then those by others, as
+    itself, a few of theirs under a title close to it that have a voice, and other tabs of it, of guitars alone. Then those by others, as
     a cover may follow the melody where the artist's own tab doesn't: Songsterr only gives them for the title alone.
     Raises TabError."""
     found: list[int] = []

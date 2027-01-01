@@ -328,6 +328,26 @@ def test_a_song_is_found_with_its_title_and_artist_swapped_and_by_others_for_its
     assert songsterr.find("L’homme à la moto", "Edith Piaf", limit=1) == [5] and len(asked) == 1  # no need for more
 
 
+def test_the_artists_tabs_with_a_voice_come_first_even_under_a_close_title():
+    def hit(id, title, artist="Joe Dassin", *hashes):
+        return {"songId": id, "title": title, "artist": artist, "tracks": [{"name": "", "hash": f"{part}_x1"} for part in hashes]}
+
+    answer = json.dumps([
+        hit(1, "Aux Champs-Elysees (Acoustic Version)", "Joe Dassin", "guitar"),  # a close title, and no voice
+        hit(2, "Les Champs-Elysées", "Joe Dassin", "guitar", "drums"),
+        hit(3, "Les Champs-Elysées complet", "Joe Dassin", "guitar", "vocals"),
+        hit(4, "Joe Dassin", "Les Champs-Elysées", "guitar"),
+        hit(5, "Les Champs-Elysées (Extra piano)", "Joe Dassin", "vocals"),
+        hit(6, "Champs-Elysées (live)", "Joe Dassin", "vocals"),  # two of those are enough
+        hit(7, "Aux Champs Elysees (E Standard)", "NOFX", "vocals"),  # another's
+        hit(8, "Les Champs Élysées", "Pamplemousse", "vocals"),
+        hit(9, "L'Amérique", "Joe Dassin", "vocals"),
+        hit(10, "Les Champs-Élysées", "Joe Dassin", "guitar", "other")])  # which may be a voice
+    assert zong_core.songsterr_found(answer, "Aux Champs-Élysées", "Joe Dassin") == [3, 5]
+    assert zong_core.songsterr_found(answer, "Les Champs-Élysées", "Joe Dassin") == [10, 3, 5, 2, 4, 8]
+    assert zong_core.songsterr_found(answer, "Les Champs-Élysées", None) == [2, 8, 10]
+
+
 def test_shed_original_asks_songsterr_before_the_bookmark_and_times_the_lyrics_by_its_notes(harbor, monkeypatch, tone):
     from datetime import datetime
 
